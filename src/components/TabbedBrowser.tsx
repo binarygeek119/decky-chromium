@@ -1,4 +1,5 @@
 import { VFC, createContext, useEffect, useState } from "react"
+import { getExternalTabs, subscribeExternalTabs } from "../lib/externalTabs"
 import { Navigation, Tabs, showModal, sleep } from "decky-frontend-lib"
 import { TabManager } from "../classes/TabManager"
 import { routePath } from "../init"
@@ -20,6 +21,7 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
     const [update, setUpdate] = useState(false)
     const [activeTab, setActiveTab] = useState<string | null>(tabManager.tabHandlers.length > 0 ? tabManager.activeTab : null)
     const [mountAnimationFinished, setMountAnimationFinished] = useState(false)
+    const [externalTabs, setExternalTabs] = useState(getExternalTabs())
 
     const activateTab = async (id: string) => {
         if (id === "__home__") {
@@ -36,6 +38,11 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
             } catch {
                 tabManager.activeTabLoad(fallback);
             }
+            return;
+        }
+        const ext = externalTabs.find(t => `__ext__${t.id}` === id);
+        if (ext) {
+            tabManager.activeTabLoad(ext.url);
             return;
         }
         tabManager.setActiveTabById(id)
@@ -58,6 +65,8 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
         status.running = true
         tabManager.createDefaultTabs()
     }
+
+    useEffect(() => subscribeExternalTabs(() => setExternalTabs(getExternalTabs())), [])
 
     useEffect(() => {
         rerenderBrowser = () => setUpdate(state => !state)
@@ -119,7 +128,8 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
                         tabs={[
                           { id: "__home__", title: "Home", content: <div /> } as any,
                           ...tabManager.tabHandlers.map(tabHandler => tabHandler.tab),
-                          { id: "__speeddial__", title: "SpeedDial", content: <div /> } as any
+                          { id: "__speeddial__", title: "SpeedDial", content: <div /> } as any,
+                          ...externalTabs.map(t => ({ id: `__ext__${t.id}`, title: t.title, content: <div /> } as any))
                         ]}
                         autoFocusContents={true}
                     />

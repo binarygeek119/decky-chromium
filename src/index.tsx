@@ -13,6 +13,7 @@ import { backendService } from "./classes/BackendService";
 import { WSManager } from './classes/WSManager';
 import { error } from './lib/log';
 import { initApi, removeApi } from './classes/Api';
+import { installExternalTabsApi } from './lib/externalTabs';
 import { registerForOnResumeFromSuspend } from './lib/SleepManager';
 
 export default definePlugin((serverApi: ServerAPI) => {
@@ -23,6 +24,7 @@ export default definePlugin((serverApi: ServerAPI) => {
     settingsManager.init()
     favoritesManager.init()
     initApi();
+    installExternalTabsApi();
 
     appendStyles(SP_Window)
     serverApi.routerHook.addRoute(routePath, () => { return <TabbedBrowser tabManager={tabManager} /> })
