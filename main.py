@@ -28,33 +28,35 @@ settingManagers = {
 tabs: Dict[str, Tab] = {}
 class Plugin:
     async def _run_speeddial_server(self):
-        # Small local web server for SpeedDial at http://localhost/speeddial.html
-        async def handler(request):
-            try:
-                self._write_speed_dial_html()
-                return aiohttp.web.FileResponse(self._speed_dial_html_path())
-            except Exception as e:
-                return aiohttp.web.Response(text=f"SpeedDial error: {e}", status=500)
-        app = aiohttp.web.Application()
-        app.router.add_get('/speeddial.html', handler)
-        app.router.add_get('/speeddial', handler)
-        app.router.add_get('/', handler)
-        runner = aiohttp.web.AppRunner(app)
-        await runner.setup()
+        # Launch speeddial/server.py (serves /speeddial.html and /api/favorites)
+        import subprocess, sys
+        server_py = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial", "server.py")
+        if not os.path.exists(server_py):
+            decky_plugin.logger.error(f"SpeedDial server not found: {server_py}")
+            return
+        env = os.environ.copy()
+        env["DECKY_PLUGIN_SETTINGS_DIR"] = settingsDir
         try:
-            site = aiohttp.web.TCPSite(runner, '127.0.0.1', 80)
-            await site.start()
-            self.speeddial_runner = runner
-            decky_plugin.logger.info("SpeedDial web server running on http://127.0.0.1:80/speeddial.html")
+            self.speeddial_process = subprocess.Popen(
+                [sys.executable, server_py],
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT,
+            )
+            decky_plugin.logger.info(f"SpeedDial server started (pid={self.speeddial_process.pid}) at http://localhost/speeddial.html")
             while True:
-                await asyncio.sleep(3600)
+                if self.speeddial_process.poll() is not None:
+                    decky_plugin.logger.error(f"SpeedDial server exited with code {self.speeddial_process.returncode}")
+                    break
+                await asyncio.sleep(5)
         except asyncio.CancelledError:
             pass
         except Exception as e:
-            decky_plugin.logger.error(f"SpeedDial web server failed to start on port 80: {e}")
+            decky_plugin.logger.error(f"SpeedDial server failed: {e}")
         finally:
             try:
-                await runner.cleanup()
+                if getattr(self, "speeddial_process", None) and self.speeddial_process.poll() is None:
+                    self.speeddial_process.terminate()
             except Exception:
                 pass
 

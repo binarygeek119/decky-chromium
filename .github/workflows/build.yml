@@ -63,6 +63,7 @@ jobs:
             LICENSE
             py_modules/
             tab_utils/
+            speeddial/
           if-no-files-found: error
 
   release:
