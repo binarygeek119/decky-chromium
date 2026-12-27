@@ -93,6 +93,47 @@ A custom solution is implemented in order to support microphone access. This fea
 
 Note: If a page says "micphone access denied" without showing showing the user prompt first, simply refresh the page and the prompt should now work when the page requests access again. 
 
+## Plugin API (for other Decky plugins)
+
+Other Decky plugins can add custom tabs to Decky Chromium's browser tab bar.
+
+### Register a tab
+
+```js
+const unregister = window.DeckyChromiumBrowser?.registerTab({
+  id: "rommy",                 // unique id for your plugin/tab
+  title: "Rommy",              // tab label shown in the tab bar
+  url: "http://localhost:8765" // URL to load when the tab is selected
+});
+
+// Optional: unregister when your plugin unloads
+unregister?.();
+// or
+window.DeckyChromiumBrowser?.unregisterTab("rommy");
+```
+
+### If your plugin loads before Decky Chromium
+
+```js
+window.addEventListener("decky-chromium-browser-ready", (e) => {
+  e.detail.registerTab({
+    id: "rommy",
+    title: "Rommy",
+    url: "http://localhost:8765"
+  });
+});
+```
+
+### API
+
+- `window.DeckyChromiumBrowser.registerTab({ id, title, url })` - add/update a tab (returns an unregister function)
+- `window.DeckyChromiumBrowser.unregisterTab(id)` - remove a tab
+- `window.DeckyChromiumBrowser.getTabs()` - list registered tabs
+- `window.DeckyChromiumBrowser.subscribe(callback)` - listen for tab changes
+- `window.DeckyChromium.browser` - same API alias
+
+Registered tabs appear in the browser tab bar. Selecting the tab loads its URL in the active browser view.
+
 ## Installation
 This plugin is installed through [Decky Loader](https://wiki.deckbrew.xyz/en/user-guide/home). Just search/ find "Web Browser" in the Decky Loader store front. See "Using the Store" for details [here](https://wiki.deckbrew.xyz/en/user-guide/plugin-store)
 
