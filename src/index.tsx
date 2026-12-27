@@ -38,19 +38,14 @@ const SpeedDialPage = () => {
 };
 
 const BrowserPage = () => {
-  const [url, setUrl] = useState("https://www.google.com");
-  const [busy, setBusy] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
     (async () => {
       try {
-        // prevent Steam keyboard popup by blurring focus
         try { (document.activeElement as any)?.blur?.(); } catch {}
         const h:any = await getHomeUrl();
         const hp = h?.result ?? h;
-        if (!cancelled && hp?.home_url) setUrl(hp.home_url);
         await openChromiumPage(hp?.home_url || "https://www.google.com");
         setTimeout(() => { try { (document.activeElement as any)?.blur?.(); } catch {} }, 300);
       } catch (e) { console.error(e); }
@@ -58,11 +53,7 @@ const BrowserPage = () => {
 
     const checkRoute = () => {
       const p = window.location?.pathname || "";
-      if (p !== "/decky-chromium/browser") {
-        hideChromiumPage().catch(() => {});
-      } else {
-        openChromiumPage().catch(() => {});
-      }
+      if (p !== "/decky-chromium/browser") hideChromiumPage().catch(() => {});
     };
     window.addEventListener("popstate", checkRoute);
     const t = setInterval(checkRoute, 500);
@@ -81,7 +72,6 @@ const BrowserPage = () => {
         const dx = Math.abs(axX) > dead ? axX * 18 : 0;
         const dy = Math.abs(axY) > dead ? axY * 18 : 0;
         if (dx !== 0 || dy !== 0) sendMouseMove(dx, dy).catch(() => {});
-
         const l2 = !!gp.buttons?.[6]?.pressed;
         const r2 = !!gp.buttons?.[7]?.pressed;
         const start = !!gp.buttons?.[9]?.pressed;
@@ -95,29 +85,12 @@ const BrowserPage = () => {
     raf = requestAnimationFrame(poll);
 
     return () => {
-      cancelled = true;
       window.removeEventListener("popstate", checkRoute);
       clearInterval(t);
       cancelAnimationFrame(raf);
-      hideChromiumPage().catch(console.error);
+      hideChromiumPage().catch(() => {});
     };
   }, []);
-
-  const go = async () => {
-    const u = (url || "").trim();
-    if (!u) return;
-    setBusy(true);
-    try { await navigateChromium(u); } catch(e) { console.error(e); }
-    setBusy(false);
-  };
-
-  const addToSpeedDial = async () => {
-    const u = (url || "").trim();
-    if (!u) return;
-    setBusy(true);
-    try { await addSpeedDial(u, u); } catch(e) { console.error(e); }
-    setBusy(false);
-  };
 
   const closeBrowser = async () => {
     setShowMenu(false);
@@ -125,26 +98,10 @@ const BrowserPage = () => {
   };
 
   return (
-    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", position: "relative" }}>
-      <div style={{ display: "flex", gap: "8px", padding: "8px", background: "#0e141b", alignItems: "center" }}>
-        <input
-          value={url}
-          onChange={(e: any) => setUrl(e?.target?.value ?? "")}
-          onKeyDown={(e: any) => { if (e.key === "Enter") go(); }}
-          placeholder="Enter URL..."
-          autoFocus={false}
-          tabIndex={-1}
-          style={{ flex: 1, padding: "8px", borderRadius: "4px", border: "1px solid #333", background: "#1a1f26", color: "white" }}
-        />
-        <ButtonItem onClick={go} disabled={busy}>Go</ButtonItem>
-        <ButtonItem onClick={addToSpeedDial} disabled={busy}>SpeedDial</ButtonItem>
-        <ButtonItem onClick={async () => { try { const r:any = await getSpeedDialUrl(); const p=r?.result??r; await navigateChromium(p?.url || "https://www.google.com"); } catch(e){ console.error(e);} }} disabled={busy}>SpeedDial</ButtonItem>
-      </div>
-      <div style={{ flex: 1 }} />
-
+    <div style={{ width: "100%", height: "100%", position: "relative", background: "transparent" }}>
       {showMenu && (
         <div style={{ position: "absolute", top: "60px", right: "20px", background: "#1a1f26", border: "1px solid #444", borderRadius: "8px", padding: "12px", zIndex: 9999, minWidth: "220px" }}>
-          <div style={{ marginBottom: "8px", fontWeight: "bold" }}>Browser Menu</div>
+          <div style={{ marginBottom: "8px", fontWeight: "bold", color: "white" }}>Browser Menu</div>
           <ButtonItem onClick={closeBrowser}>Close Browser</ButtonItem>
           <ButtonItem onClick={() => setShowMenu(false)}>Cancel</ButtonItem>
         </div>
