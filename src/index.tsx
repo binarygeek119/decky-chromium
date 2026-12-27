@@ -29,8 +29,13 @@ export default definePlugin((serverApi: ServerAPI) => {
     // Wait for the saved menu position: the backend can take a few seconds to answer after a reload
     let unloaded = false
     let unpatchMenu = () => { }
-    const patchMenuWhenReady = () => { if (!unloaded) unpatchMenu = patchMenu() }
-    settingsManager.settingsLoad!.then(patchMenuWhenReady, patchMenuWhenReady)
+    const patchMenuWhenReady = () => {
+        if (unloaded) return
+        try { unpatchMenu = patchMenu() } catch (e) { error('Menu patch failed', e as any) }
+    }
+    const settingsPromise: any = (settingsManager as any).settingsLoad
+    if (settingsPromise?.then) settingsPromise.then(patchMenuWhenReady, patchMenuWhenReady)
+    else patchMenuWhenReady()
     patchSearchBar()
     const unregisterOnResume = registerForOnResumeFromSuspend(patchSearchBar).unregister
     const unregisterForAppLifetime = SteamClient.GameSessions.RegisterForAppLifetimeNotifications(patchSearchBar).unregister
