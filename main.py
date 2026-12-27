@@ -23,6 +23,27 @@ class Plugin:
         self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.browser_process = None
 
+    async def check_dependencies(self) -> dict:
+        """Check python/QtWebEngine availability."""
+        python = shutil.which("python3") or shutil.which("python") or "/usr/bin/python3"
+        checks = {"python": python}
+        try:
+            r = subprocess.run([python, "-c", "import PySide6; print(PySide6.__version__)"], capture_output=True, text=True, timeout=10)
+            checks["pyside6"] = r.stdout.strip() if r.returncode == 0 else None
+            checks["pyside6_error"] = (r.stderr or "").strip()[-500:] if r.returncode != 0 else None
+        except Exception as e:
+            checks["pyside6"] = None
+            checks["pyside6_error"] = str(e)
+        try:
+            r = subprocess.run([python, "-c", "from PySide6.QtWebEngineWidgets import QWebEngineView; print('ok')"], capture_output=True, text=True, timeout=10)
+            checks["qtwebengine"] = (r.stdout.strip() == "ok")
+            checks["qtwebengine_error"] = (r.stderr or "").strip()[-500:] if r.returncode != 0 else None
+        except Exception as e:
+            checks["qtwebengine"] = False
+            checks["qtwebengine_error"] = str(e)
+        checks["ok"] = bool(checks.get("pyside6")) and bool(checks.get("qtwebengine"))
+        return {"success": True, **checks}
+
     async def _main(self):
         decky.logger.info("Decky Chrome (QtWebEngine) plugin loaded")
 
@@ -52,8 +73,9 @@ class Plugin:
             profile = self.settings.getSetting("profile_path", str(DEFAULT_PROFILE))
             os.makedirs(profile, exist_ok=True)
 
+            python = shutil.which("python3") or shutil.which("python") or "/usr/bin/python3"
             cmd = [
-                sys.executable, str(BROWSER_SCRIPT),
+                python, str(BROWSER_SCRIPT),
                 "--url", url,
                 "--profile", profile,
             ]
@@ -71,6 +93,21 @@ class Plugin:
                 stderr=subprocess.PIPE,
                 env=env,
             )
+            # Give it a moment to fail fast (missing deps etc.)
+            try:
+                await asyncio.sleep(0.8)
+            except Exception:
+                pass
+            if self.browser_process.poll() is not None:
+                err = b""
+                try:
+                    err = (self.browser_process.stderr.read() or b"")[-2000:]
+                except Exception:
+                    pass
+                msg = err.decode("utf-8", errors="ignore").strip() or f"Browser exited with code {self.browser_process.returncode}"
+                decky.logger.error(f"Browser failed to start: {msg}")
+                self.browser_process = None
+                return {"success": False, "error": msg}
             return {"success": True, "pid": self.browser_process.pid}
         except Exception as e:
             decky.logger.exception(f"Failed to launch browser: {e}")
@@ -148,8 +185,23 @@ class Plugin:
 
             decky.logger.info(f"Downloading Widevine from {url}")
             req = urllib.request.Request(url, headers={"User-Agent": "decky-chrome"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                data = resp.read()
+            data = None
+            # Try normal SSL first, then fallback (SteamOS python certs can be missing)
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = resp.read()
+            except Exception as e:
+                decky.logger.warning(f"Widevine download SSL/default failed, retrying with fallback: {e}")
+                import ssl
+                ctx = ssl.create_default_context()
+                try:
+                    import certifi
+                    ctx = ssl.create_default_context(cafile=certifi.where())
+                except Exception:
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
+                    data = resp.read()
             zip_path.write_bytes(data)
 
             # Extract
