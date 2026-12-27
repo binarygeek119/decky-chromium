@@ -27,7 +27,7 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
             return;
         }
         if (id === "__speeddial__") {
-            const fallback = "file:///home/deck/.config/decky-chromium/speeddial.html";
+            const fallback = "http://localhost/speeddial.html";
             try {
                 const { backendService } = await import("../classes/BackendService");
                 const res: any = await backendService.serverApi!.callPluginMethod("get_speed_dial_url");

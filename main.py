@@ -27,12 +27,44 @@ settingManagers = {
 
 tabs: Dict[str, Tab] = {}
 class Plugin:
+    async def _run_speeddial_server(self):
+        # Small local web server for SpeedDial at http://localhost/speeddial.html
+        async def handler(request):
+            try:
+                self._write_speed_dial_html()
+                return aiohttp.web.FileResponse(self._speed_dial_html_path())
+            except Exception as e:
+                return aiohttp.web.Response(text=f"SpeedDial error: {e}", status=500)
+        app = aiohttp.web.Application()
+        app.router.add_get('/speeddial.html', handler)
+        app.router.add_get('/speeddial', handler)
+        app.router.add_get('/', handler)
+        runner = aiohttp.web.AppRunner(app)
+        await runner.setup()
+        try:
+            site = aiohttp.web.TCPSite(runner, '127.0.0.1', 80)
+            await site.start()
+            self.speeddial_runner = runner
+            decky_plugin.logger.info("SpeedDial web server running on http://127.0.0.1:80/speeddial.html")
+            while True:
+                await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            decky_plugin.logger.error(f"SpeedDial web server failed to start on port 80: {e}")
+        finally:
+            try:
+                await runner.cleanup()
+            except Exception:
+                pass
+
     async def _main(self):
         decky_plugin.logger.info("Starting Plugin")
         self.load_client_script(self)
         self.ws_server = WSServer()
         self.ws_server.plugin = self
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
+        self.tasks.append(asyncio.create_task(self._run_speeddial_server(), name='speeddial_server'))
 
     def _config_dir(self):
         d = os.path.join(os.path.expanduser("~"), ".config", "decky-chromium")
@@ -206,13 +238,7 @@ class Plugin:
 
     async def get_speed_dial_url(self):
         self._write_speed_dial_html()
-        port = 51212
-        try:
-            if hasattr(self, "ws_server") and self.ws_server:
-                port = await self.ws_server.getPort()
-        except Exception:
-            pass
-        return {"success": True, "url": f"http://127.0.0.1:{port}/speeddial"}
+        return {"success": True, "url": "http://localhost/speeddial.html"}
 
     def _local_version(self):
         try:
@@ -689,6 +715,7 @@ class WSServer:
         app = aiohttp.web.Application()
         app.router.add_get('/ws', self.handle_websocket)
         app.router.add_get('/speeddial', self.handle_speeddial)
+        app.router.add_get('/speeddial.html', self.handle_speeddial)
         return app
 
     async def run(self):
