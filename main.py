@@ -128,19 +128,19 @@ class Plugin:
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
 <title>Speed Dial</title>
 <style>
-  body {{ margin:0; font-family:sans-serif; background:#0e141b; color:#fff; }}
-  .header {{ padding:20px 24px; border-bottom:1px solid #2a2f36; position:sticky; top:0; background:#0e141b; z-index:2; }}
-  .header h1 {{ margin:0; font-size:28px; }}
-  .header .sub {{ opacity:.7; font-size:12px; margin-top:4px; }}
+  body {{ margin:0; font-family:Arial, sans-serif; background: radial-gradient(ellipse at top, #2a475e 0%, #1b2838 45%, #141b24 100%); color:#c7d5e0; }}
+  .header {{ padding:20px 28px; border-bottom:1px solid #000; position:sticky; top:0; background: linear-gradient(90deg,#171a21 0%, #1b2838 100%); z-index:2; }}
+  .header h1 {{ margin:0; font-size:32px; color:#fff; font-weight:300; letter-spacing:.5px; }}
+  .header .sub {{ color:#66c0f4; font-size:13px; margin-top:6px; text-transform:uppercase; letter-spacing:1px; }}
   .wrap {{ padding:24px; padding-bottom:70px; }}
   .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:16px; }}
-  .card {{ display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px; background:#1a1f26; border:1px solid #2f3640; border-radius:10px; text-decoration:none; color:#fff; min-height:150px; }}
-  .card:hover, .card:focus {{ outline:2px solid #4da3ff; background:#232a33; }}
+  .card {{ display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px; background:linear-gradient(180deg, rgba(42,71,94,.9) 0%, rgba(22,32,45,.95) 100%); border:1px solid rgba(0,0,0,.35); box-shadow:0 0 8px rgba(0,0,0,.35); text-decoration:none; color:#fff; min-height:150px; }}
+  .card:hover, .card:focus {{ outline:1px solid #66c0f4; filter:brightness(1.08); transform:translateY(-2px); }}
   .icon {{ width:64px; height:64px; border-radius:8px; background:#111; object-fit:contain; }}
   .title {{ font-size:14px; text-align:center; word-break:break-word; }}
   .url {{ font-size:11px; opacity:.6; text-align:center; word-break:break-word; }}
   .empty {{ opacity:.7; font-size:16px; padding:24px; }}
-  .footer {{ position:fixed; left:0; right:0; bottom:0; padding:10px 24px; border-top:1px solid #2a2f36; background:#0e141b; font-size:12px; opacity:.85; display:flex; justify-content:space-between; }}
+  .footer {{ position:fixed; left:0; right:0; bottom:0; padding:10px 28px; border-top:1px solid #000; background:rgba(23,26,33,.96); font-size:12px; color:#8f98a0; display:flex; justify-content:space-between; }}
 </style>
 </head>
 <body>
