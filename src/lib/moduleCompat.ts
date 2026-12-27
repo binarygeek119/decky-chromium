@@ -4,7 +4,17 @@ const DFL = () => (window as any).DFL;
 const fnSrc = (f: any): string => { try { return Function.prototype.toString.call(f) } catch { return '' } };
 
 export function findInModulesOrScopes<T>(filter: (mod: any) => T | undefined): T | undefined {
-    return findModuleChild(filter) ?? DFL()?.findVar?.((v: any) => filter({ v }))
+    try {
+        const fmc: any = (findModuleChild as any);
+        if (typeof fmc === 'function') {
+            const r = fmc(filter);
+            if (r) return r;
+        }
+    } catch {}
+    try {
+        return DFL()?.findVar?.((v: any) => filter({ v }));
+    } catch {}
+    return undefined;
 }
 
 // Newer Steam exports the keyboard-aware input/textarea as two identical forwardRef components

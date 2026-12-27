@@ -1,4 +1,5 @@
-import { FooterLegendProps, findModuleChild } from "decky-frontend-lib"
+import { FooterLegendProps, findModuleChild as _findModuleChild } from "decky-frontend-lib"
+const findModuleChild: any = typeof (_findModuleChild as any) === 'function' ? _findModuleChild : () => undefined;
 import { HTMLAttributes, InputHTMLAttributes, VFC } from "react"
 import { findSteamInputComponent } from '../../lib/moduleCompat'
 
