@@ -1,40 +1,37 @@
 import os
 import json
-import decky
 
 class SettingsManager:
-    def __init__(self):
-        self.settings_file = os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
-        self.settings = {}
-        self.load()
-    
-    def load(self):
-        """Load settings from file"""
+    def __init__(self, name="config", settings_directory="."):
+        self.filename = f"{name}.json"
+        self.settings_directory = settings_directory
+        self.settings_path = os.path.join(settings_directory, self.filename)
+
+        # Ensure settings directory exists
+        os.makedirs(self.settings_directory, exist_ok=True)
+
+        self.settings = self._load_settings()
+
+    def _load_settings(self):
+        if os.path.isfile(self.settings_path):
+            try:
+                with open(self.settings_path, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception as e:
+                print(f"[SettingsManager] Failed to load settings: {e}")
+        return {}
+
+    def save_settings(self):
         try:
-            if os.path.exists(self.settings_file):
-                with open(self.settings_file, 'r') as f:
-                    self.settings = json.load(f)
+            with open(self.settings_path, "w", encoding="utf-8") as f:
+                json.dump(self.settings, f, indent=4)
         except Exception as e:
-            decky.logger.error(f"Failed to load settings: {e}")
-            self.settings = {}
-    
-    def save(self):
-        """Save settings to file"""
-        try:
-            with open(self.settings_file, 'w') as f:
-                json.dump(self.settings, f, indent=2)
-        except Exception as e:
-            decky.logger.error(f"Failed to save settings: {e}")
-    
-    async def get(self, key: str, default=None):
-        """Get a setting value"""
+            print(f"[SettingsManager] Failed to save settings: {e}")
+
+    #Match what's called in main.py
+    def getSetting(self, key, default=None):
         return self.settings.get(key, default)
-    
-    async def set(self, key: str, value):
-        """Set a setting value"""
+
+    def setSetting(self, key, value):
         self.settings[key] = value
-        self.save()
-    
-    async def get_all(self):
-        """Get all settings"""
-        return self.settings.copy()
+        self.save_settings()

@@ -19,7 +19,7 @@ class ChromeDevToolsProtocol:
     def __init__(self):
         self.tabs: Dict[str, dict] = {}
         self.websocket_connections: Dict[str, any] = {}
-        self.settings = SettingsManager()
+        self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
     
     async def create_tab(self, url: str = "https://www.google.com") -> Optional[str]:
         """Create a new browser tab and return its ID"""
@@ -161,14 +161,14 @@ class ChromeDevToolsProtocol:
         if tab_id not in self.tabs:
             return False
         # Store active tab ID in settings
-        await self.settings.set("active_tab", tab_id)
+        self.settings.setSetting("active_tab", tab_id)
         return True
 
 class Plugin:
     def __init__(self):
         self.cdp = ChromeDevToolsProtocol()
         self.ws_server = None
-        self.settings = SettingsManager()
+        self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
     
     async def _main(self):
         """Called when plugin is loaded"""
