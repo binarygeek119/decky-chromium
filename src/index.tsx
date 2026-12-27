@@ -3,8 +3,7 @@ import {
   PanelSection,
   PanelSectionRow,
   TextField,
-  Navigation,
-  staticClasses
+  Navigation
 } from "@decky/ui";
 import {
   callable,
@@ -25,6 +24,10 @@ const goBack = callable<[], boolean>("go_back");
 const goForward = callable<[], boolean>("go_forward");
 const reload = callable<[], boolean>("reload");
 const closeBrowser = callable<[], boolean>("close_browser");
+const getTabOrder = callable<[], number>("get_tab_order");
+const setTabOrder = callable<[order: number], boolean>("set_tab_order");
+const checkForUpdates = callable<[], any>("check_for_updates");
+const installUpdate = callable<[url: string], any>("install_update");
 
 function BrowserPanel() {
   const [url, setUrl] = useState("https://www.google.com");
@@ -222,6 +225,11 @@ function BrowserPanel() {
 function SettingsPanel() {
   const [chromeInstalled, setChromeInstalled] = useState<boolean | null>(null);
   const [installing, setInstalling] = useState(false);
+  const [tabOrder, setTabOrder] = useState(100);
+  const [tabOrderInput, setTabOrderInput] = useState("100");
+  const [updateInfo, setUpdateInfo] = useState<any>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   useEffect(() => {
     const checkChrome = async () => {
@@ -233,7 +241,17 @@ function SettingsPanel() {
         setChromeInstalled(false);
       }
     };
+    const loadTabOrder = async () => {
+      try {
+        const order = await getTabOrder();
+        setTabOrder(order);
+        setTabOrderInput(order.toString());
+      } catch (e) {
+        console.error("Failed to load tab order:", e);
+      }
+    };
     checkChrome();
+    loadTabOrder();
   }, []);
 
   const handleInstall = async () => {
@@ -251,6 +269,74 @@ function SettingsPanel() {
       toaster.toast({ title: "Install Failed", body: "Installation failed" });
     }
     setInstalling(false);
+  };
+
+  const handleTabOrderChange = async (newValue: number) => {
+    try {
+      // Clamp value between 0 and 10
+      const clampedValue = Math.max(0, Math.min(10, newValue));
+      const success = await setTabOrder(clampedValue);
+      if (success) {
+        setTabOrder(clampedValue);
+        setTabOrderInput(clampedValue.toString());
+        toaster.toast({ title: "Tab Order Updated", body: `Chrome tab position set to ${clampedValue}` });
+      } else {
+        toaster.toast({ title: "Error", body: "Failed to update tab order" });
+      }
+    } catch (e) {
+      console.error("Failed to set tab order:", e);
+      toaster.toast({ title: "Error", body: "Failed to update tab order" });
+    }
+  };
+
+  const handleTabOrderInputChange = (value: string) => {
+    setTabOrderInput(value);
+    const numValue = parseInt(value, 10);
+    if (!isNaN(numValue)) {
+      handleTabOrderChange(numValue);
+    }
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdates(true);
+    try {
+      const result = await checkForUpdates();
+      setUpdateInfo(result);
+      if (result.has_update) {
+        toaster.toast({ title: "Update Available", body: `Version ${result.latest_version} is available` });
+      } else if (result.error) {
+        toaster.toast({ title: "Update Check Failed", body: result.error });
+      } else {
+        toaster.toast({ title: "Up to Date", body: `You are running the latest version (${result.current_version})` });
+      }
+    } catch (e) {
+      console.error("Failed to check for updates:", e);
+      toaster.toast({ title: "Error", body: "Failed to check for updates" });
+    }
+    setCheckingUpdates(false);
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo || !updateInfo.download_url) {
+      toaster.toast({ title: "Error", body: "No update available to install" });
+      return;
+    }
+    
+    setInstallingUpdate(true);
+    try {
+      toaster.toast({ title: "Installing Update", body: "Downloading and installing update..." });
+      const result = await installUpdate(updateInfo.download_url);
+      if (result.success) {
+        toaster.toast({ title: "Update Installed", body: "Please restart the plugin to complete the update" });
+        setUpdateInfo(null);
+      } else {
+        toaster.toast({ title: "Update Failed", body: result.error || "Failed to install update" });
+      }
+    } catch (e) {
+      console.error("Failed to install update:", e);
+      toaster.toast({ title: "Error", body: "Failed to install update" });
+    }
+    setInstallingUpdate(false);
   };
 
   if (chromeInstalled === null) {
@@ -291,6 +377,75 @@ function SettingsPanel() {
         <PanelSectionRow>
           <div style={{ fontSize: "12px", color: "#999" }}>
             Chrome is ready to use. You can close this settings panel.
+          </div>
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <div style={{ fontSize: "14px", marginBottom: "8px" }}>
+          <strong>Chrome Tab Position</strong>
+        </div>
+        <div style={{ fontSize: "12px", color: "#999", marginBottom: "8px" }}>
+          Set where the Chrome tab appears in the menu list (0 = first, 10 = last)
+        </div>
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          <ButtonItem
+            layout="below"
+            onClick={() => handleTabOrderChange(tabOrder - 1)}
+            disabled={tabOrder <= 0}
+          >
+            −
+          </ButtonItem>
+          <TextField
+            value={tabOrderInput}
+            onChange={(e) => handleTabOrderInputChange(e.target.value)}
+            style={{ flex: 1, textAlign: "center" }}
+          />
+          <ButtonItem
+            layout="below"
+            onClick={() => handleTabOrderChange(tabOrder + 1)}
+            disabled={tabOrder >= 10}
+          >
+            +
+          </ButtonItem>
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <div style={{ fontSize: "14px", marginBottom: "8px", marginTop: "16px" }}>
+          <strong>Plugin Updates</strong>
+        </div>
+        <ButtonItem layout="below" onClick={handleCheckUpdates} disabled={checkingUpdates || installingUpdate}>
+          {checkingUpdates ? "Checking..." : "Check for Updates"}
+        </ButtonItem>
+      </PanelSectionRow>
+      {updateInfo && updateInfo.has_update && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", color: "#4CAF50", marginBottom: "8px" }}>
+            ✓ Update Available: Version {updateInfo.latest_version}
+          </div>
+          <div style={{ fontSize: "12px", marginBottom: "8px" }}>
+            Current: {updateInfo.current_version} → Latest: {updateInfo.latest_version}
+          </div>
+          {updateInfo.release_notes && (
+            <div style={{ fontSize: "12px", color: "#999", marginBottom: "8px", whiteSpace: "pre-wrap" }}>
+              {updateInfo.release_notes}
+            </div>
+          )}
+          <ButtonItem layout="below" onClick={handleInstallUpdate} disabled={installingUpdate}>
+            {installingUpdate ? "Installing..." : "Install Update"}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {updateInfo && !updateInfo.has_update && !updateInfo.error && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", color: "#4CAF50" }}>
+            ✓ You are up to date (Version {updateInfo.current_version})
+          </div>
+        </PanelSectionRow>
+      )}
+      {updateInfo && updateInfo.error && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", color: "#FF9800" }}>
+            ⚠ {updateInfo.error}
           </div>
         </PanelSectionRow>
       )}
