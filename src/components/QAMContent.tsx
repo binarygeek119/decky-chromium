@@ -17,27 +17,33 @@ import { SocialButton } from './SocialButton';
  * goes above the next visible entry either way.
  */
 function readMenuPositionOptions() {
-    const entries = readMenuEntries()?.filter((entry) => entry.visible)
-    if (!entries?.length) {
-        // The menu couldn't be read: plain numbers for Steam's 8 entries
+    try {
+        const entries = (readMenuEntries()?.filter((entry) => entry.visible) ?? [])
+        if (!entries.length) {
+            return [
+                ...Array.from({ length: 8 }, (_, i) => ({ data: i + 1, label: `${i + 1}` })),
+                { data: LAST_MENU_POSITION, label: '9' },
+            ]
+        }
+        return [
+            ...entries.map((entry, i) => ({ data: entry.position, label: `${i + 1}` })),
+            { data: LAST_MENU_POSITION, label: `${entries.length + 1}` },
+        ]
+    } catch {
         return [
             ...Array.from({ length: 8 }, (_, i) => ({ data: i + 1, label: `${i + 1}` })),
             { data: LAST_MENU_POSITION, label: '9' },
         ]
     }
-    return [
-        ...entries.map((entry, i) => ({ data: entry.position, label: `${i + 1}` })),
-        { data: LAST_MENU_POSITION, label: `${entries.length + 1}` },
-    ]
 }
 
 export const QAMContent: VFC = ({ }) => {
     const [isRunning, setIsRunning] = useState(status.running)
     // Read when the panel opens, so it matches the menu as it is now
     const [menuPositionOptions] = useState(readMenuPositionOptions)
-    const [menuPosition, setMenuPosition] = useState(settingsManager.settings.menuPosition)
+    const [menuPosition, setMenuPosition] = useState(settingsManager.settings?.menuPosition ?? 3)
     // A saved position above a hidden entry shows as the next visible spot, where Browser actually appears
-    const selectedMenuPosition = menuPositionOptions.find((option) => option.data >= menuPosition) ?? menuPositionOptions[menuPositionOptions.length - 1]
+    const selectedMenuPosition = (menuPositionOptions || []).find((option) => option.data >= menuPosition) ?? (menuPositionOptions || [])[ (menuPositionOptions || []).length - 1 ] ?? { data: LAST_MENU_POSITION, label: '9' }
     const defaultTabItems = useMemo(() => {
         const items: ReorderableEntry<{ tab: string }>[] = []
         for (let i = 0; i < settingsManager.settings.defaultTabs.length; i++) {
