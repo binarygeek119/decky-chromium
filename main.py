@@ -1,555 +1,350 @@
+import asyncio
 import json
 import os
-import subprocess
-import shutil
-import urllib.request
-import zipfile
-import tarfile
-import sys
-from pathlib import Path
-
-# Ensure plugin dir is importable (Decky loader context)
-PLUGIN_DIR_PATH = os.path.dirname(__file__)
-if PLUGIN_DIR_PATH not in sys.path:
-    sys.path.insert(0, PLUGIN_DIR_PATH)
-PY_MODULES = os.path.join(PLUGIN_DIR_PATH, "py_modules")
-if os.path.isdir(PY_MODULES) and PY_MODULES not in sys.path:
-    sys.path.insert(0, PY_MODULES)
-
-import decky
+from uuid import uuid4
+import aiohttp
+import aiohttp.web
+import aiohttp.web_middlewares
+import decky_plugin
+from injector import get_tab, get_gamepadui_tab, Tab
 from settings import SettingsManager
-from tab_utils.tab import create_chromium_tab, setup_chromium_tab, boot_chromium
-from tab_utils.cdp import get_tab
-from asyncio import sleep
+from typing import Dict, TypedDict
 
-PLUGIN_DIR = Path(decky.DECKY_PLUGIN_DIR)
+settingsDir = os.environ["DECKY_PLUGIN_SETTINGS_DIR"]
 
+settingManagers = {
+    'settings': SettingsManager(name="settings", settings_directory=settingsDir),
+    'favorites': SettingsManager(name="favorites", settings_directory=settingsDir),
+    'history': SettingsManager(name="history", settings_directory=settingsDir)
+}
 
+tabs: Dict[str, Tab] = {}
 class Plugin:
-    def __init__(self):
-        self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
-        self.chromium_tab = None
-        self.shared_js_tab = None
-
     async def _main(self):
-        decky.logger.info("Decky Chromium plugin loaded")
-        try:
-            await self._init_chromium_tab()
-        except Exception as e:
-            decky.logger.error(f"Failed to init Steam CEF browser tab: {e}")
+        decky_plugin.logger.info("Starting Plugin")
+        self.load_client_script(self)
+        self.ws_server = WSServer()
+        self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
 
     async def _unload(self):
-        decky.logger.info("Decky Chromium unloading")
-        try:
-            if self.shared_js_tab:
-                await self.shared_js_tab.open_websocket()
-                await self.shared_js_tab.evaluate("""
-                    if (window.CHROMIUM_TAB) {
-                        try { window.CHROMIUM_TAB.m_browserView.SetVisible(false); } catch(e) {}
-                        try { window.CHROMIUM_TAB.Destroy(); } catch(e) {}
-                        window.CHROMIUM_TAB = undefined;
-                    }
-                """)
-                await self.shared_js_tab.close_websocket()
-        except Exception:
-            pass
+        decky_plugin.logger.info("Unloading plugin")
 
-    async def _init_chromium_tab(self):
-        home = self.settings.getSetting("home_url", "https://www.google.com")
-        self.chromium_tab = await create_chromium_tab(home)
-        await setup_chromium_tab(self.chromium_tab)
-        await boot_chromium(self.chromium_tab, home)
-        self.shared_js_tab = await get_tab("SharedJSContext")
-        await self.shared_js_tab.open_websocket()
-        decky.logger.info("Steam CEF Chromium tab initialized")
+        for task in self.tasks:
+            decky_plugin.logger.info(f"cancelling {task}")
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                decky_plugin.logger.info(f"Task {task} cancelled")
 
-    async def open_chromium_page(self, url: str = None) -> dict:
-        try:
-            if not self.chromium_tab:
-                await self._init_chromium_tab()
-            if not self.shared_js_tab:
-                self.shared_js_tab = await get_tab("SharedJSContext")
-                await self.shared_js_tab.open_websocket()
-            if url:
-                await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
-            await self.shared_js_tab.evaluate("""
-                if (window.CHROMIUM_TAB) {
-                    const w = (window.screen?.width || window.outerWidth || 1280);
-                    const h = (window.screen?.height || window.outerHeight || 800);
-                    const ww = (w > 10 ? w : 1280);
-                    const hh = (h > 10 ? h : 800);
-                    window.CHROMIUM_TAB.WIDTH = ww;
-                    window.CHROMIUM_TAB.HEIGHT = hh;
-                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, 0, ww, hh);
-                    window.CHROMIUM_TAB.m_browserView.SetVisible(true);
-                    window.CHROMIUM_TAB.m_browserView.SetFocus(true);
+        decky_plugin.logger.info('Plugin unloaded')
+
+    async def load(self, manager):
+        settingManagers[manager].read()
+        return settingManagers[manager].settings
+
+    async def save_data(self, manager, data):
+        settingManagers[manager].settings = data
+        settingManagers[manager].commit()
+    
+    async def save_setting(self, key: str, value):
+        settingManagers['settings'].setSetting(key, value)
+
+    async def set_main_tab(self, frontend_id):
+        tab = await get_gamepadui_tab()
+        decky_plugin.logger.info(f'Got main tab with frontend id {frontend_id}: {tab.ws_url}')
+        tabs[frontend_id] = tab
+        port = await self.ws_server.getPort()
+        return { 'key': self.ws_server.generate_api_key(frontend_id), 'port': port }
+
+    async def setup_target(self, frontend_id):
+        try: 
+            tab = await get_tab(f'data:text/plain,{frontend_id}')
+        except ValueError:
+            msg = f"Couldn't fint tab with frontend id {frontend_id}"
+            decky_plugin.logger.error(msg)
+            raise ValueError(msg)
+            
+        decky_plugin.logger.info(f'Got tab with frontend id {frontend_id}: {tab.ws_url}')
+        tabs[frontend_id] = tab
+        
+        self.tasks.append(asyncio.create_task(self.auto_inject_target(self, tab, frontend_id), name=f'cdp_{frontend_id}'))
+        return str(tab.id)
+
+    async def add_client_script(self, tab: Tab, frontend_id):
+        if (self.client_js):
+            port = await self.ws_server.getPort()
+            key = self.ws_server.generate_api_key(frontend_id)
+            js = f"const id = '{frontend_id}'; const key = '{key}'; const port = '{port}'; {self.client_js}"
+            await tab._send_devtools_cmd({
+                "method": "Page.addScriptToEvaluateOnNewDocument",
+                "params": {
+                    "source": js,
+                    "runImmediately": True
                 }
-            """)
-            return {"success": True}
-        except Exception as e:
-            decky.logger.exception(f"open_chromium_page failed: {e}")
-            return {"success": False, "error": str(e)}
+            }, True)
+            await tab._send_devtools_cmd({
+                "method": "Page.enable",
+            }, True)
 
-    async def hide_chromium_page(self) -> dict:
-        try:
-            if self.shared_js_tab:
-                await self.shared_js_tab.evaluate("window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetVisible(false); window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetFocus(false);")
-            return {"success": True}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
+    async def auto_inject_target(self, tab: Tab, frontend_id):
+        already_removed = False
+        while frontend_id in tabs:
+            tab = tabs[frontend_id]
 
-    async def close_chromium(self) -> dict:
-        """Hide and destroy the embedded browser view."""
-        try:
-            if self.shared_js_tab:
-                await self.shared_js_tab.open_websocket()
-                await self.shared_js_tab.evaluate("""
-                    if (window.CHROMIUM_TAB) {
-                        try { window.CHROMIUM_TAB.m_browserView.SetVisible(false); } catch(e) {}
-                        try { window.CHROMIUM_TAB.Destroy(); } catch(e) {}
-                        window.CHROMIUM_TAB = undefined;
-                    }
-                """)
-            self.chromium_tab = None
-            return {"success": True}
-        except Exception as e:
-            decky.logger.exception(f"close_chromium failed: {e}")
-            return {"success": False, "error": str(e)}
-
-    async def navigate_chromium(self, url: str) -> dict:
-        try:
-            if not url:
-                return {"success": False, "error": "URL required"}
-            if not self.chromium_tab:
-                await self._init_chromium_tab()
-            if not self.shared_js_tab:
-                self.shared_js_tab = await get_tab("SharedJSContext")
-                await self.shared_js_tab.open_websocket()
-            await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
-            return {"success": True, "url": url}
-        except Exception as e:
-            decky.logger.exception(f"navigate_chromium failed: {e}")
-            return {"success": False, "error": str(e)}
-
-    async def get_current_url(self) -> dict:
-        # Best-effort: not tracked; return home as fallback
-        return {"success": True, "url": self.settings.getSetting("home_url", "https://www.google.com")}
-
-    async def send_mouse_move(self, dx: float, dy: float) -> dict:
-        try:
-            if not self.chromium_tab:
-                return {"success": False, "error": "No tab"}
-            # Store cursor in memory
-            cur = getattr(self, "_cursor", {"x": 640, "y": 400})
-            cur["x"] = max(0, min(1280, cur["x"] + float(dx)))
-            cur["y"] = max(0, min(800, cur["y"] + float(dy)))
-            self._cursor = cur
-            await self.chromium_tab.open_websocket()
-            await self.chromium_tab._send_devtools_cmd({
-                "method": "Input.dispatchMouseEvent",
-                "params": {"type": "mouseMoved", "x": cur["x"], "y": cur["y"], "pointerType": "mouse"}
-            }, False)
-            await self.chromium_tab.close_websocket()
-            return {"success": True, "x": cur["x"], "y": cur["y"]}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
-    async def send_mouse_click(self, button: str = "left") -> dict:
-        try:
-            if not self.chromium_tab:
-                return {"success": False, "error": "No tab"}
-            cur = getattr(self, "_cursor", {"x": 640, "y": 400})
-            btn = "left" if button != "right" else "right"
-            await self.chromium_tab.open_websocket()
-            for t in ("mousePressed", "mouseReleased"):
-                await self.chromium_tab._send_devtools_cmd({
-                    "method": "Input.dispatchMouseEvent",
-                    "params": {
-                        "type": t,
-                        "x": cur["x"],
-                        "y": cur["y"],
-                        "button": btn,
-                        "clickCount": 1,
-                        "pointerType": "mouse"
-                    }
-                }, False)
-            await self.chromium_tab.close_websocket()
-            return {"success": True}
-        except Exception as e:
-            return {"success": False, "error": str(e)}
-
-    # -------------------------
-    # Widevine (Steam CEF)
-    # -------------------------
-    def _steam_widevine_dir(self) -> Path:
-        return Path(os.path.expanduser("~/.local/share/Steam/config/widevine"))
-
-    def _widevine_installed(self) -> bool:
-        d = self._steam_widevine_dir()
-        return any(d.rglob("libwidevinecdm*.so")) or any(d.rglob("manifest.json"))
-
-    async def widevine_status(self) -> dict:
-        d = self._steam_widevine_dir()
-        return {"success": True, "installed": self._widevine_installed(), "path": str(d)}
-
-    async def install_widevine(self) -> dict:
-        """Install Widevine CDM for Steam CEF by extracting from Chrome deb."""
-        try:
-            target = self._steam_widevine_dir()
-            target.mkdir(parents=True, exist_ok=True)
-
-            url = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
-            deb_path = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "chrome.deb"
-            extract_dir = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "chrome_extract"
-            if extract_dir.exists():
-                shutil.rmtree(extract_dir)
-            extract_dir.mkdir(parents=True, exist_ok=True)
-
-            decky.logger.info(f"Downloading Chrome package for Widevine from {url}")
-            req = urllib.request.Request(url, headers={"User-Agent": "decky-chrome"})
-            import ssl
-            data = None
             try:
-                with urllib.request.urlopen(req, timeout=180) as resp:
-                    data = resp.read()
+                await tab.open_websocket()
+                decky_plugin.logger.info(f'Connected cdp ws {tab.ws_url}')
+                await self.add_client_script(self, tab, frontend_id)
+                async for msg in tab.websocket:
+                    if msg.type == aiohttp.WSMsgType.CLOSE:
+                        raise ValueError('WebSocket connection closed')
+                    elif msg.type == aiohttp.WSMsgType.ERROR:
+                        raise ValueError(f'WebSocket error: {msg.data}')
+                    elif msg.type == aiohttp.WSMsgType.TEXT:
+                        message_data = json.loads(msg.data)
+                        if (message_data.get("method") == "Inspector.detached" and message_data.get("params", {}).get("reason") == "target_closed"):
+                            decky_plugin.logger.info(f"Target closed detected for {frontend_id}, removing tab")
+                            del self.ws_server.api_keys[frontend_id]
+                            await tab.close_websocket()
+                            tabs.pop(frontend_id, None)
+                            already_removed = True
+                            break
+                    
+            except (aiohttp.ClientConnectionError, aiohttp.WSServerHandshakeError, ValueError) as e:
+                decky_plugin.logger.info(f"Target cdp ws {tab.ws_url} error: {e}")
             except Exception as e:
-                decky.logger.warning(f"Widevine download SSL/default failed, retrying with fallback: {e}")
-                ctx = ssl.create_default_context()
+                decky_plugin.logger.info(f"Error: {e}")
+            finally:
                 try:
-                    import certifi
-                    ctx = ssl.create_default_context(cafile=certifi.where())
-                except Exception:
-                    ctx.check_hostname = False
-                    ctx.verify_mode = ssl.CERT_NONE
-                with urllib.request.urlopen(req, timeout=180, context=ctx) as resp:
-                    data = resp.read()
-            deb_path.write_bytes(data)
+                    await tab.close_websocket()
+                except:
+                    pass
 
-            def extract_ar(ar_path: Path, out_dir: Path):
-                b = ar_path.read_bytes()
-                if not b.startswith(b"!<arch>\n"):
-                    raise RuntimeError("Not an ar archive")
-                pos = 8
-                while pos + 60 <= len(b):
-                    header = b[pos:pos+60]
-                    name = header[0:16].decode("utf-8", errors="ignore").strip()
-                    size = int(header[48:58].decode("utf-8", errors="ignore").strip() or "0")
-                    pos += 60
-                    payload = b[pos:pos+size]
-                    if name.startswith("data.tar"):
-                        (out_dir / name).write_bytes(payload)
-                    pos += size
-                    if pos % 2 == 1:
-                        pos += 1
+            if already_removed:
+                return
 
-            extract_ar(deb_path, extract_dir)
-            data_tar = next(extract_dir.glob("data.tar*"), None)
-            if not data_tar:
-                return {"success": False, "error": "data.tar not found in Chrome package"}
+            decky_plugin.logger.info(f'Problem with cdp ws {tab.ws_url} connection. Will auto reconnect if target still exists')
+            await asyncio.sleep(5)
+        decky_plugin.logger.info(f'Target {tab.ws_url} no longer exists, will not reconnect ')
+        
+    async def execute_in_target(self, frontendId, code, run_async=False):
+        return await tabs[frontendId].evaluate_js(code, run_async)
+        
+    def load_client_script(self):
+        try:
+            with open(os.path.join(decky_plugin.DECKY_PLUGIN_DIR, 'client.js'), 'r', encoding='utf-8') as file:
+                self.client_js = file.read()
+        except FileNotFoundError:
+            decky_plugin.logger.error("Error getting client js. File not found")
+        except IOError:
+            decky_plugin.logger.error("Error getting client js")
 
-            mode = "r:xz" if data_tar.name.endswith(".xz") else "r:gz" if data_tar.name.endswith(".gz") else "r:*"
-            with tarfile.open(data_tar, mode) as tf:
-                for m in tf.getmembers():
-                    if "WidevineCdm" in m.name and m.isfile():
-                        tf.extract(m, extract_dir)
+class ClientTarget(TypedDict):
+    target_id: str
+    connection: aiohttp.web.WebSocketResponse
+    watch: bool
+class WSServer:
+    def __init__(self):
+        self.connection_id = 0
+        self.client_targets: Dict[str, ClientTarget] = {}
+        self.main_target = None
+        self.api_keys = {}
+        self.port = 51212
+        self.started = False
 
-            copied = []
-            for root, dirs, files in os.walk(extract_dir):
-                for name in files:
-                    if name in ("libwidevinecdm.so", "manifest.json", "LICENSE", "LICENSE.txt") or name.startswith("libwidevinecdm"):
-                        src = Path(root) / name
-                        dst = target / name
-                        shutil.copy2(src, dst)
-                        copied.append(name)
+    def generate_api_key(self, target_id):
+        api_key = str(uuid4())
+        self.api_keys[target_id] = api_key
+        return api_key
 
-            try:
-                deb_path.unlink()
-            except Exception:
-                pass
+    async def handle_websocket(self, request):
+        try:
+            api_key = request.query.get('api_key')
+            if not api_key or not any(key == api_key for key in self.api_keys.values()):
+                decky_plugin.logger.info(f"WebSocket connection refused due to invalid API key.")
+                raise aiohttp.web.HTTPUnauthorized(reason='Invalid API key')
 
-            if not copied:
-                return {"success": False, "error": "Widevine files not found in Chrome package", "path": str(target)}
+            ws = aiohttp.web.WebSocketResponse()
+            await ws.prepare(request)
 
-            decky.logger.info(f"Widevine installed to {target}: {copied}")
-            return {"success": True, "installed": True, "path": str(target), "files": copied, "note": "Restart Steam for Widevine to take effect."}
+        except aiohttp.web.HTTPUnauthorized as e:
+            return aiohttp.web.Response(status=401, text=str(e))
+
         except Exception as e:
-            decky.logger.exception(f"Widevine install failed: {e}")
-            return {"success": False, "error": str(e)}
+            decky_plugin.logger.error(f"Error during WebSocket preparation or API key validation: {e}")
+            return aiohttp.web.Response(status=500, text='Internal Server Error')
 
-    async def uninstall_widevine(self) -> dict:
+        self.connection_id += 1
+        id = self.connection_id
+        decky_plugin.logger.info(f"Client connected to WebSocket. Assigned id: {id}")
+
         try:
-            d = self._steam_widevine_dir()
-            if d.exists():
-                shutil.rmtree(d)
-            return {"success": True, "installed": False}
+            async for msg in ws:
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    try:
+                        data = json.loads(msg.data)
+                        # decky_plugin.logger.info(f"Received message from {id}: {data}")
+                        
+                        msg_id = data.get('msgId')
+                        server_message_type = data.get('type')
+                        if data.get('response'):
+                            await ws.send_str(self.server_error(msg_id, 'Unacceptable field'))
+                        if server_message_type == "register":
+                            await self.handle_register(ws, data)
+                        else:
+                            from_target_id = self.find_from_target_id(ws)
+                            if server_message_type == "broadcastClients":
+                                await self.handle_broadcast_clients(data, from_target_id)
+                            elif server_message_type == "sendToTarget":
+                                await self.handle_send_to_target(data, from_target_id)
+                            elif server_message_type == "sendToMain":
+                                await self.handle_send_to_main(data, from_target_id)
+                            elif server_message_type == "watchConnection":
+                                await self.handle_watch(data, from_target_id)
+                            else:
+                                await ws.send_str(self.server_error(msg_id, "Unknown server message type"))
+
+                    except json.JSONDecodeError:
+                        await ws.send_str(self.server_error(msg_id, "Invalid JSON format"))
+
+                    except ValueError as e:
+                        await ws.send_str(self.server_error(msg_id, str(e)))
+
         except Exception as e:
-            return {"success": False, "error": str(e)}
+            decky_plugin.logger.error(f"Error handling message from {id}: {e}")
 
-    # -------------------------
-    # Settings
-    # -------------------------
-    async def set_home_url(self, url: str) -> dict:
-        self.settings.setSetting("home_url", url)
-        return {"success": True, "home_url": url}
+        finally:
+            await self.on_connection_close(ws)
+            decky_plugin.logger.info(f"WebSocket connection with client {id} closed.")
+        return ws
 
-    async def get_home_url(self) -> dict:
-        return {"success": True, "home_url": self.settings.getSetting("home_url", "https://www.google.com")}
+    async def handle_register(self, connection, recieved):
+        if 'targetType' not in recieved:
+            raise ValueError("Missing required field: 'targetType'")
+        if 'targetId' not in recieved or not recieved['targetId'].strip():
+            raise ValueError("Missing required field: 'targetId'")
 
-    async def get_settings(self) -> dict:
-        return {
-            "success": True,
-            "home_url": self.settings.getSetting("home_url", "https://www.google.com"),
-            "menu_position": self.settings.getSetting("menu_position", 5),
-            "show_menu_entry": self.settings.getSetting("show_menu_entry", True),
-        }
+        target_type = recieved['targetType']
+        target_id = recieved['targetId'].strip()
 
-    async def set_menu_settings(self, menu_position: int = 5, show_menu_entry: bool = True) -> dict:
+        if target_id not in tabs:
+            raise ValueError(f'Unrecognized target')
+        if target_type == "client":
+            self.client_targets[target_id] = {'target_id': target_id, 'connection': connection}
+            decky_plugin.logger.info(f"Registered client target: {target_id}")
+        elif target_type == "main":
+            self.main_target = {'target_id': target_id, 'connection': connection}
+            decky_plugin.logger.info(f"Registered main target: {target_id}")
+        else:
+            raise ValueError(f"Invalid targetType")
+        await connection.send_str(self.server_success(recieved.get('msgId'), 'Registration successful'))
+
+    async def handle_broadcast_clients(self, recieved, from_id):
+        if 'mainId' not in recieved:
+            raise ValueError("Missing required field: 'mainId'")
+
+        main_id = recieved['mainId']
+        if self.main_target is None or main_id != self.main_target['target_id']:
+            raise ValueError("Invalid mainId")
+
+        for client_id, client in self.client_targets.items():
+            await client['connection'].send_str(self.get_send_msg(recieved, from_id))
+
+    async def handle_send_to_target(self, recieved, from_id):
+        if 'toTargetId' not in recieved:
+            raise ValueError("Missing required field: 'toTargetId'")
+
+        to_target_id = recieved['toTargetId']
+        target = self.client_targets.get(to_target_id) or (self.main_target if self.main_target and self.main_target['target_id'] == to_target_id else None)
+        
+        if target is None:
+            raise ValueError("Invalid toTargetId")
         try:
-            menu_position = max(1, min(9, int(menu_position)))
-        except Exception:
-            menu_position = 5
-        self.settings.setSetting("menu_position", menu_position)
-        self.settings.setSetting("show_menu_entry", bool(show_menu_entry))
-        return {"success": True, "menu_position": menu_position, "show_menu_entry": bool(show_menu_entry)}
+            await target['connection'].send_str(self.get_send_msg(recieved, from_id))
+        except Exception as e:
+            decky_plugin.logger.info(f'dsff: {e}')
 
-    # -------------------------
-    # Speed Dial
-    # -------------------------
-    async def get_speed_dial(self) -> dict:
-        items = self.settings.getSetting("speed_dial", [])
-        if not isinstance(items, list):
-            items = []
-        return {"success": True, "items": items}
+    async def handle_send_to_main(self, recieved, from_id):
+        if self.main_target is None: 
+            raise ValueError('Main target has not yet been registered')
+        await self.main_target['connection'].send_str(self.get_send_msg(recieved, from_id))
 
-    async def add_speed_dial(self, url: str, title: str = "") -> dict:
-        url = (url or "").strip()
-        if not url:
-            return {"success": False, "error": "URL is required"}
-        items = self.settings.getSetting("speed_dial", [])
-        if not isinstance(items, list):
-            items = []
-        # avoid duplicates
-        if not any((i.get("url") == url) for i in items if isinstance(i, dict)):
-            items.append({"url": url, "title": (title or url).strip()})
-            self.settings.setSetting("speed_dial", items)
-        return {"success": True, "items": items}
+    async def handle_watch(self, recieved, from_id):
+        if not from_id == self.main_target['target_id']:
+            raise ValueError('Only main target can watch other connections')
+        if 'idToWatch' not in recieved:
+            raise ValueError("Missing required field: 'idToWatch'")
+        self.client_targets[recieved['idToWatch']]['watch'] = True
+        
+    async def on_connection_close(self, connection):
+        for id, client in list(self.client_targets.items()):
+            if client['connection'] == connection:
+                del self.client_targets[id]
+                if client['watch']:
+                    await self.main_target['connection'].send_str(self.get_send_msg({'message': {'messageType': 'connectionClosed', 'data': {'targetId': id}}}, 'server'))
 
-    async def remove_speed_dial(self, url: str) -> dict:
-        url = (url or "").strip()
-        items = self.settings.getSetting("speed_dial", [])
-        if not isinstance(items, list):
-            items = []
-        items = [i for i in items if not (isinstance(i, dict) and i.get("url") == url)]
-        self.settings.setSetting("speed_dial", items)
-        return {"success": True, "items": items}
+    def get_send_msg(self, recieved, from_id):
+        if 'message' not in recieved:
+            raise ValueError("Missing required field: 'message'")
+        message = recieved['message']
+        if 'messageType' not in message:
+            raise ValueError("Message field missing required field: 'messageType'")
+        if 'data' not in message:
+            raise ValueError("Message field missing required field: 'data'")
+        return json.dumps({"messageType": message['messageType'], "data": message['data'], 'fromTargetId': from_id})
+    
+    def server_response(self, msg_id, result, message):
+        return json.dumps({"msgId": msg_id, "response": {"result": result, "message": message }})
 
-    def _speed_dial_path(self) -> Path:
-        p = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "speeddial.html"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
+    def server_success(self, msg_id, message):
+        return self.server_response(msg_id, 'success', message)
+    
+    def server_error(self, msg_id, message):
+        return self.server_response(msg_id, 'error', message)
 
-    async def get_speed_dial_url(self) -> dict:
-        path = self._speed_dial_path()
-        self._write_speed_dial_html(path)
-        return {"success": True, "url": path.as_uri()}
+    def find_from_target_id(self, connection):
+        if self.main_target and self.main_target['connection'] == connection:
+            return self.main_target['target_id']
 
-    def _write_speed_dial_html(self, path: Path):
-        items = self.settings.getSetting("speed_dial", [])
-        if not isinstance(items, list):
-            items = []
-        import html, json as _json
-        cards = []
-        for item in items:
-            if not isinstance(item, dict): continue
-            url = str(item.get("url",""))
-            title = str(item.get("title") or url)
-            try:
-                from urllib.parse import urlparse
-                host = urlparse(url).hostname or url
-            except Exception:
-                host = url
-            favicon = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
-            cards.append(f"""
-            <a class="card" href="{html.escape(url)}">
-              <img class="icon" src="{html.escape(favicon)}" alt="">
-              <div class="title">{html.escape(title)}</div>
-              <div class="url">{html.escape(url)}</div>
-            </a>""")
-        cards_html = "\n".join(cards) if cards else '<div class="empty">No saved pages yet. Use the SpeedDial button in the URL bar.</div>'
-        html_doc = f"""<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Speed Dial</title>
-<style>
-  body {{ margin:0; font-family:sans-serif; background:#0e141b; color:#fff; }}
-  .header {{ padding:20px 24px; border-bottom:1px solid #2a2f36; position:sticky; top:0; background:#0e141b; z-index:2; }}
-  .header h1 {{ margin:0; font-size:28px; }}
-  .header .sub {{ opacity:.7; font-size:12px; margin-top:4px; }}
-  .wrap {{ padding:24px; padding-bottom:70px; }}
-  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:16px; }}
-  .card {{ display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px; background:#1a1f26; border:1px solid #2f3640; border-radius:10px; text-decoration:none; color:#fff; min-height:150px; }}
-  .card:hover, .card:focus {{ outline:2px solid #4da3ff; background:#232a33; }}
-  .icon {{ width:64px; height:64px; border-radius:8px; background:#111; object-fit:contain; }}
-  .title {{ font-size:14px; text-align:center; word-break:break-word; }}
-  .url {{ font-size:11px; opacity:.6; text-align:center; word-break:break-word; }}
-  .empty {{ opacity:.7; font-size:16px; padding:24px; }}
-  .footer {{ position:fixed; left:0; right:0; bottom:0; padding:10px 24px; border-top:1px solid #2a2f36; background:#0e141b; font-size:12px; opacity:.85; display:flex; justify-content:space-between; }}
-</style>
-</head>
-<body>
-  <div class="header">
-    <h1>Speed Dial</h1>
-    <div class="sub">Saved pages</div>
-  </div>
-  <div class="wrap">
-    <div class="grid">
-      {cards_html}
-    </div>
-  </div>
-  <div class="footer">
-    <div>L1 / R1: Scroll up/down</div>
-    <div>{len(items)} saved</div>
-  </div>
-  <script>
-    // L1/R1 scroll
-    let raf=0;
-    function poll(){{
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      for (const gp of pads) {{
-        if(!gp) continue;
-        if (gp.buttons?.[4]?.pressed) window.scrollBy({{top:-20, behavior:'auto'}});
-        if (gp.buttons?.[5]?.pressed) window.scrollBy({{top:20, behavior:'auto'}});
-      }}
-      raf = requestAnimationFrame(poll);
-    }}
-    raf = requestAnimationFrame(poll);
-    window.addEventListener('keydown', (e) => {{
-      if (e.key === 'PageUp') {{ e.preventDefault(); window.scrollBy({{top:-300, behavior:'smooth'}}); }}
-      if (e.key === 'PageDown') {{ e.preventDefault(); window.scrollBy({{top:300, behavior:'smooth'}}); }}
-    }});
-  </script>
-</body>
-</html>"""
-        path.write_text(html_doc, encoding="utf-8")
+        for target_id, target_info in self.client_targets.items():
+            if target_info['connection'] == connection:
+                return target_id
+        raise ValueError('Sender must be registered first')
+    
+    async def init_websocket_app(self):
+        app = aiohttp.web.Application()
+        app.router.add_get('/ws', self.handle_websocket)
+        return app
 
-    # -------------------------
-    # Updates
-    # -------------------------
-    def _local_version(self) -> str:
+    async def run(self):
         try:
-            pkg = PLUGIN_DIR / "package.json"
-            if pkg.exists():
-                return json.loads(pkg.read_text()).get("version", "0.0.0")
-        except Exception:
-            pass
-        return "0.0.0"
-
-    def _version_tuple(self, v: str):
-        import re
-        parts = re.findall(r"\d+", v or "")
-        return tuple(int(p) for p in parts) or (0,)
-
-    async def check_update(self) -> dict:
-        try:
-            import ssl
-            url = "https://api.github.com/repos/binarygeek119/decky-chromium/releases/latest"
-            req = urllib.request.Request(url, headers={"User-Agent": "decky-chromium", "Accept": "application/vnd.github+json"})
-            try:
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-            except Exception:
-                ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
-                with urllib.request.urlopen(req, timeout=20, context=ctx) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-
-            tag = (data.get("tag_name") or "").strip()
-            latest = tag.lstrip("v")
-            current = self._local_version()
-            asset_url = None
-            asset_name = None
-            for a in data.get("assets") or []:
-                name = a.get("name", "")
-                if name.endswith(".zip") and "decky-chrome" in name:
-                    asset_url = a.get("browser_download_url")
-                    asset_name = name
+            decky_plugin.logger.info("Starting WebSocket server...")
+            app = await self.init_websocket_app()
+            runner = aiohttp.web.AppRunner(app)
+            await runner.setup()
+            while True:
+                try:
+                    site = aiohttp.web.TCPSite(runner, 'localhost', self.port)
+                    await site.start()
                     break
-            if not asset_url and (data.get("assets") or []):
-                asset_url = data["assets"][0].get("browser_download_url")
-                asset_name = data["assets"][0].get("name")
-            return {
-                "success": True,
-                "current": current,
-                "latest": latest,
-                "tag": tag,
-                "update_available": self._version_tuple(latest) > self._version_tuple(current),
-                "asset_url": asset_url,
-                "asset_name": asset_name,
-                "html_url": data.get("html_url"),
-            }
+                except OSError:
+                    decky_plugin.logger.info(f"Port {self.port} is in use, trying the next one...")
+                    self.port += 1
+            decky_plugin.logger.info(f"WebSocket server is running on port {self.port}.")
+            self.started = True
+            
+            while True:
+                await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            decky_plugin.logger.info("WebSocket server task was cancelled.")
         except Exception as e:
-            decky.logger.exception(f"Update check failed: {e}")
-            return {"success": False, "error": str(e), "current": self._local_version()}
-
-    async def do_update(self) -> dict:
-        try:
-            info = await self.check_update()
-            if not info.get("success"):
-                return info
-            if not info.get("update_available"):
-                return {"success": True, "updated": False, "message": "Already up to date", **info}
-            asset_url = info.get("asset_url")
-            if not asset_url:
-                return {"success": False, "error": "No release asset found", **info}
-
-            import ssl, tempfile
-            tmp = Path(tempfile.mkdtemp(prefix="decky-chrome-update-"))
-            zip_path = tmp / "update.zip"
-            req = urllib.request.Request(asset_url, headers={"User-Agent": "decky-chromium"})
-            try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
-                    zip_path.write_bytes(resp.read())
-            except Exception:
-                ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
-                with urllib.request.urlopen(req, timeout=120, context=ctx) as resp:
-                    zip_path.write_bytes(resp.read())
-
-            extract_dir = tmp / "extract"
-            extract_dir.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(zip_path, "r") as z:
-                z.extractall(extract_dir)
-
-            src_root = None
-            for p in [extract_dir] + list(extract_dir.rglob("plugin.json")):
-                cand = p.parent if p.name == "plugin.json" else p
-                if (cand / "plugin.json").exists() and (cand / "main.py").exists():
-                    src_root = cand
-                    break
-            if not src_root:
-                return {"success": False, "error": "Could not find plugin files in update package"}
-
-            for item in src_root.iterdir():
-                dst = PLUGIN_DIR / item.name
-                if item.is_dir():
-                    if dst.exists():
-                        shutil.rmtree(dst)
-                    shutil.copytree(item, dst)
-                else:
-                    shutil.copy2(item, dst)
-
-            restarted = False
-            try:
-                subprocess.Popen(["systemctl", "restart", "plugin_loader.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                restarted = True
-            except Exception as e:
-                decky.logger.warning(f"Update installed but restart failed: {e}")
-
-            return {"success": True, "updated": True, "restarted": restarted, "version": info.get("latest"), "message": "Update installed. Restarting plugin loader..." if restarted else "Update installed. Restart plugin loader manually."}
-        except Exception as e:
-            decky.logger.exception(f"Update failed: {e}")
-            return {"success": False, "error": str(e)}
+            decky_plugin.logger.info(f"WebSocket server encountered an error: {e}")
+        finally:
+            await runner.cleanup()
+            decky_plugin.logger.info("WebSocket server has ended.")
+            
+    async def getPort(self):
+        while not self.started:
+            await asyncio.sleep(1)
+        return self.port

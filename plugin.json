@@ -1,11 +1,15 @@
 {
   "name": "Decky Chromium",
   "author": "binarygeek119",
-  "flags": ["debug", "_root"],
-  "api_version": 1,
+  "flags": [],
   "publish": {
-    "tags": ["browser", "chromium", "browser"],
-    "description": "Fullscreen Chromium browser for Steam Deck (QtWebEngine)",
-    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+    "tags": [
+      "browser",
+      "web",
+      "chromium",
+      "internet"
+    ],
+    "description": "A Chromium-style web browser for Steam Deck (DeckWebBrowser-based)",
+    "image": "https://raw.githubusercontent.com/jessebofill/DeckWebBrowser/master/assets/screenshots/main.png"
   }
 }

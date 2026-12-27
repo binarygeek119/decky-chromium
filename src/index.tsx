@@ -1,69 +1,50 @@
-import { definePlugin, routerHook } from "@decky/api";
-import { Router, findModuleChild } from "decky-frontend-lib";
-import { FaChrome } from "react-icons/fa";
-import { useEffect, useState, VFC } from "react";
-import { routePath } from "./init";
+import { definePlugin, ServerAPI, staticClasses } from "decky-frontend-lib";
+import { routePath, SP_Window } from "./init";
+import { QAMContent } from "./components/QAMContent";
+import { PluginIcon } from "./components/native-components/PluginIcon";
+import { appendStyles } from "./components/styling";
+import { TabbedBrowser } from "./components/TabbedBrowser";
+import { tabManager } from "./classes/TabManager";
+import { patchMenu } from "./patches/menuPatch";
+import { settingsManager } from "./classes/SettingsManager";
+import { favoritesManager } from "./classes/FavoritesManager";
+import { patchSearchBar, searchBarState, unpatchSearchBar } from "./patches/searchBarPatch";
+import { backendService } from "./classes/BackendService";
+import { WSManager } from './classes/WSManager';
+import { error } from './lib/log';
+import { initApi, removeApi } from './classes/Api';
+import { registerForOnResumeFromSuspend } from './lib/SleepManager';
 
-const BrowserContainer: VFC<any> = findModuleChild((mod: any) => {
-  if (typeof mod !== "object") return undefined;
-  for (let prop in mod) {
-    if (typeof mod[prop] === "function") {
-      const f = mod[prop].toString();
-      if (f.includes("displayURLBar") && f.includes("BExternalTriggeredLoad()")) return mod[prop];
-    }
-  }
-});
+export default definePlugin((serverApi: ServerAPI) => {
+    backendService.init(serverApi)
+    backendService.setMainTab()
+        .then(({ id, key, port }) => tabManager.setWSManager(new WSManager(port, id, key)))
+        .catch(e => error('Error setting main tab for establishing ws server', e))
+    settingsManager.init()
+    favoritesManager.init()
+    initApi();
 
-const getWindowRouter = () => (Router as any).WindowStore?.GamepadUIMainWindowInstance;
-
-const ChromiumBrowser: VFC = () => {
-  const [browser, setBrowser] = useState<any>(null);
-
-  useEffect(() => {
-    const wr = getWindowRouter();
-    if (!wr?.CreateBrowserView) return;
-    const b = wr.CreateBrowserView("DeckyChromium");
-    b.LoadURL("https://www.google.com");
-    setBrowser(b);
-    try {
-      const headerStore = (wr as any).HeaderStore;
-      headerStore?.SetCurrentBrowserAndBackstack?.(b, true);
-    } catch {}
-    return () => {
-      try { b.m_browserView?.SetVisible?.(false); } catch {}
-      try { b.Destroy?.(); } catch {}
+    appendStyles(SP_Window)
+    serverApi.routerHook.addRoute(routePath, () => { return <TabbedBrowser tabManager={tabManager} /> })
+    const unpatchMenu = patchMenu()
+    patchSearchBar()
+    const unregisterOnResume = registerForOnResumeFromSuspend(patchSearchBar).unregister
+    const unregisterForAppLifetime = SteamClient.GameSessions.RegisterForAppLifetimeNotifications(patchSearchBar).unregister
+    const unregisterForAppOvelay = SteamClient.Overlay.RegisterForOverlayActivated(() => { if (searchBarState.useFallbackSearch) patchSearchBar() }).unregister;
+    return {
+        title: <div className={staticClasses.Title}>Web Browser</div>,
+        content: <QAMContent />,
+        icon: <PluginIcon size='1em' />,
+        onDismount() {
+            serverApi.routerHook.removeRoute(routePath);
+            unpatchMenu()
+            unpatchSearchBar()
+            unregisterOnResume()
+            unregisterForAppLifetime()
+            unregisterForAppOvelay()
+            removeApi();
+        },
     };
-  }, []);
-
-  if (!browser) return <div style={{ color: "white", padding: "20px" }}>Loading browser...</div>;
-  if (!BrowserContainer) return <div style={{ color: "white", padding: "20px" }}>BrowserContainer not found.</div>;
-
-  return (
-    <div style={{ marginTop: "40px", height: "calc(100% - 40px)", background: "#0e141b" }}>
-      <BrowserContainer
-        browser={browser}
-        className={"browserContainer"}
-        visible={true}
-        hideForModals={true}
-        external={true}
-        displayURLBar={true}
-        autoFocus={true}
-      />
-    </div>
-  );
-};
-
-
-
-export default definePlugin(() => {
-  routerHook.addRoute(routePath, ChromiumBrowser, { exact: true });
-  return {
-    name: "Decky Chromium",
-    title: <div>Decky Chromium</div>,
-    content: <div style={{ padding: "8px" }}>Open Chromium from the side menu.</div>,
-    icon: <FaChrome />,
-    onDismount() {
-      routerHook.removeRoute(routePath);
-    },
-  };
 });
+
+
