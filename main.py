@@ -197,3 +197,24 @@ class Plugin:
         except Exception as e:
             decky.logger.exception(f"Widevine uninstall failed: {e}")
             return {"success": False, "error": str(e)}
+
+    # -------------------------
+    # UI settings
+    # -------------------------
+    async def get_settings(self) -> dict:
+        return {
+            "success": True,
+            "home_url": self.settings.getSetting("home_url", "https://www.google.com"),
+            "menu_position": self.settings.getSetting("menu_position", 5),
+            "show_menu_entry": self.settings.getSetting("show_menu_entry", True),
+        }
+
+    async def set_menu_settings(self, menu_position: int = 5, show_menu_entry: bool = True) -> dict:
+        try:
+            menu_position = max(1, min(9, int(menu_position)))
+        except Exception:
+            menu_position = 5
+        self.settings.setSetting("menu_position", menu_position)
+        self.settings.setSetting("show_menu_entry", bool(show_menu_entry))
+        return {"success": True, "menu_position": menu_position, "show_menu_entry": bool(show_menu_entry)}
+

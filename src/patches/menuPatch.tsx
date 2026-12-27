@@ -1,107 +1,117 @@
-import { afterPatch, findModuleChild } from "decky-frontend-lib";
+import { afterPatch, findInReactTree } from "@decky/ui";
+import { ReactElement, FC } from "react";
 import { FaChrome } from "react-icons/fa";
 
-let menuPatchApplied = false;
-let originalRender: any = null;
+type MainMenuItemProps = {
+  route: string;
+  label: any;
+  onFocus: () => void;
+  icon?: ReactElement;
+  onActivate?: () => void;
+};
 
-export function patchMenu(launchBrowser: () => void) {
-    if (menuPatchApplied) return;
+const getMenuItemIndexes = (items: any[]) =>
+  items.flatMap((item, index) => (item && item.$$typeof && item.type !== "div" ? index : []));
 
-    // Find the main menu component
-    const MainMenu = findModuleChild((m) => {
-        if (!m?.default) return null;
-        const component = m.default;
-        if (!component?.type) return null;
-        
-        // Look for the main menu bar component
-        const renderStr = component.type.toString();
-        if (renderStr.includes('QuickAccessMenu') || renderStr.includes('MainMenu')) {
-            return component;
+export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => boolean; onClick: () => void }) => {
+  try {
+    // @ts-ignore
+    const tree = (window as any).DeckyPluginLoader?.routerHook?.routes ? null : null;
+  } catch {}
+
+  // Find main menu root via decky router tree
+  // @ts-ignore
+  const root = (window as any).__DECKY_MENU_ROOT__ || findInReactTree(
+    // @ts-ignore
+    (window as any).DeckyPluginLoader?.menuTree || (window as any).__DECKY_REACT_TREE__ || {},
+    (n: any) => n?.memoizedProps?.navID === "MainNavMenuContainer"
+  );
+
+  // Fallback: try common decky approach
+  let menuNode: any = root;
+  if (!menuNode) {
+    // try to locate via Fiber from DOM
+    const nav = document.querySelector('[role="navigation"]') as any;
+    const fiberKey = nav ? Object.keys(nav).find(k => k.startsWith("__reactFiber$")) : null;
+    if (fiberKey) {
+      let fiber = nav[fiberKey];
+      for (let i = 0; i < 50 && fiber; i++) {
+        if (fiber?.memoizedProps?.navID === "MainNavMenuContainer") { menuNode = fiber; break; }
+        fiber = fiber.return;
+      }
+      // walk up further if needed
+      if (!menuNode) {
+        fiber = nav[fiberKey];
+        for (let i = 0; i < 80 && fiber; i++) {
+          if (fiber?.return?.type && fiber?.memoizedProps?.children) { /* noop */ }
+          fiber = fiber.return;
         }
-        return null;
-    });
-
-    if (!MainMenu) {
-        console.log('Could not find main menu component');
-        return;
+      }
     }
+  }
 
-    originalRender = MainMenu.type;
-    
-    // Patch the menu to add our browser icon
-    afterPatch(MainMenu, 'type', (_: any, ret: any) => {
-        // Find the menu items container
-        const findMenuItems = (obj: any): any => {
-            if (!obj) return null;
-            
-            // Look for the menu items array
-            if (obj.props?.children && Array.isArray(obj.props.children)) {
-                return obj;
-            }
-            
-            if (obj.props?.children) {
-                const found = findMenuItems(obj.props.children);
-                if (found) return found;
-            }
-            
-            return null;
-        };
+  if (!menuNode || !menuNode.return?.type) {
+    console.log("[DeckyChrome] Menu patch: could not find main menu root node");
+    return () => {};
+  }
 
-        const menuItems = findMenuItems(ret);
-        
-        if (menuItems && Array.isArray(menuItems.props.children)) {
-            // Add our browser item to the menu
-            const browserItem = {
-                key: 'decky-chrome-browser',
-                type: 'div',
-                props: {
-                    onClick: launchBrowser,
-                    style: {
-                        padding: '12px',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        background: 'transparent',
-                        transition: 'background 0.2s',
-                    },
-                    onMouseEnter: (e: any) => {
-                        e.target.style.background = 'rgba(255, 255, 255, 0.1)';
-                    },
-                    onMouseLeave: (e: any) => {
-                        e.target.style.background = 'transparent';
-                    },
-                },
-                _children: [
-                    {
-                        type: FaChrome,
-                        props: { size: 24 },
-                    },
-                    {
-                        type: 'span',
-                        props: {
-                            style: { fontSize: '14px' }
-                        },
-                        _children: 'Open Browser'
-                    }
-                ]
-            };
+  const orig = menuNode.return.type;
+  let patchedInnerMenu: any;
 
-            // Insert at the beginning
-            menuItems.props.children.unshift(browserItem);
+  const menuWrapper = (props: any) => {
+    const ret = orig(props);
+    if (!opts.getEnabled()) return ret;
+    if (!ret?.props?.children?.props?.children?.[0]?.type) return ret;
+
+    if (patchedInnerMenu) {
+      ret.props.children.props.children[0].type = patchedInnerMenu;
+    } else {
+      afterPatch(ret.props.children.props.children[0], "type", (_: any, ret2: any) => {
+        try {
+          const isMenuItemElt = (e: any) => e?.props?.label && e?.props?.onFocus && e?.props?.route && e?.type?.toString;
+          const menuItems = findInReactTree(ret2, (node: any) => Array.isArray(node) && node.some(isMenuItemElt)) as Array<any>;
+          if (!menuItems) return ret2;
+
+          // Avoid duplicate
+          if (menuItems.some((m: any) => m?.key === "decky-chrome-browser")) return ret2;
+
+          const itemIndexes = getMenuItemIndexes(menuItems);
+          const menuItem = menuItems.find(isMenuItemElt) as { props: MainMenuItemProps; type: FC<MainMenuItemProps> };
+          if (!menuItem) return ret2;
+
+          const newItem = (
+            <menuItem.type
+              key="decky-chrome-browser"
+              route="/library"
+              label="Browser"
+              onFocus={menuItem.props.onFocus}
+              onActivate={opts.onClick}
+              icon={<FaChrome />}
+            />
+          );
+
+          const pos = Math.max(1, Math.min(9, opts.getPosition() || 5));
+          if (pos === 9) menuItems.splice(itemIndexes[itemIndexes.length - 1] + 1, 0, newItem);
+          else menuItems.splice(itemIndexes[pos - 1] ?? itemIndexes[itemIndexes.length - 1], 0, newItem);
+        } catch (e) {
+          console.error("[DeckyChrome] menu patch error", e);
         }
-
-        return ret;
-    });
-
-    menuPatchApplied = true;
-    console.log('Menu patch applied successfully');
-}
-
-export function unpatchMenu() {
-    if (originalRender) {
-        // Restore original render function
-        menuPatchApplied = false;
-        originalRender = null;
+        return ret2;
+      });
+      patchedInnerMenu = ret.props.children.props.children[0].type;
     }
-}
+    return ret;
+  };
+
+  menuNode.return.type = menuWrapper;
+  if (menuNode.return.alternate) {
+    menuNode.return.alternate.type = menuNode.return.type;
+  }
+
+  return () => {
+    try {
+      menuNode.return.type = orig;
+      if (menuNode.return.alternate) menuNode.return.alternate.type = menuNode.return.type;
+    } catch {}
+  };
+};

@@ -1,7 +1,8 @@
-import { PanelSection, PanelSectionRow, ButtonItem, TextField, staticClasses, ToggleField } from "@decky/ui";
+import { PanelSection, PanelSectionRow, ButtonItem, TextField, staticClasses, SliderField, ToggleField } from "@decky/ui";
 import { definePlugin, callable } from "@decky/api";
 import { useState, useEffect } from "react";
 import { FaChrome } from "react-icons/fa";
+import { patchMenu } from "./patches/menuPatch";
 
 const launchBrowser = callable<[url: string, fullscreen: boolean], any>("launch_browser");
 const stopBrowser = callable<[], any>("stop_browser");
@@ -11,14 +12,18 @@ const setHomeUrl = callable<[url: string], any>("set_home_url");
 const widevineStatus = callable<[], any>("widevine_status");
 const installWidevine = callable<[], any>("install_widevine");
 const uninstallWidevine = callable<[], any>("uninstall_widevine");
+const getSettings = callable<[], any>("get_settings");
+const setMenuSettings = callable<[menu_position: number, show_menu_entry: boolean], any>("set_menu_settings");
 
-const ChromePanel = () => {
+const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuPosition:number; showMenuEntry:boolean; onMenuSettingsChange:(p:number,s:boolean)=>void}) => {
   const [url, setUrl] = useState("https://www.google.com");
   const [running, setRunning] = useState(false);
   const [widevineInstalled, setWidevineInstalled] = useState(false);
   const [widevinePath, setWidevinePath] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [menuPos, setMenuPos] = useState(menuPosition);
+  const [menuEnabled, setMenuEnabled] = useState(showMenuEntry);
 
   const refresh = async () => {
     try {
@@ -45,6 +50,12 @@ const ChromePanel = () => {
         const h: any = await getHomeUrl();
         const hp = h?.result ?? h;
         if (hp?.home_url) setUrl(hp.home_url);
+      } catch {}
+      try {
+        const gs:any = await getSettings();
+        const gp = gs?.result ?? gs;
+        if (typeof gp?.menu_position === "number") setMenuPos(gp.menu_position);
+        if (typeof gp?.show_menu_entry === "boolean") setMenuEnabled(gp.show_menu_entry);
       } catch {}
       await refresh();
     })();
@@ -146,6 +157,35 @@ const ChromePanel = () => {
       </PanelSectionRow>
 
       <PanelSectionRow>
+        <ToggleField
+          label="Show Browser in side menu"
+          checked={menuEnabled}
+          onChange={async (v:boolean) => {
+            setMenuEnabled(v);
+            onMenuSettingsChange(menuPos, v);
+            try { await setMenuSettings(menuPos, v); setMessage("Menu setting saved (restart Steam to fully apply)"); } catch(e:any){ setMessage(String(e)); }
+          }}
+        />
+      </PanelSectionRow>
+
+      <PanelSectionRow>
+        <SliderField
+          label="Side menu position"
+          value={menuPos}
+          min={1}
+          max={9}
+          step={1}
+          showValue={true}
+          onChange={async (v:number) => {
+            const n = Math.round(v);
+            setMenuPos(n);
+            onMenuSettingsChange(n, menuEnabled);
+            try { await setMenuSettings(n, menuEnabled); } catch(e:any){ console.error(e); }
+          }}
+        />
+      </PanelSectionRow>
+
+      <PanelSectionRow>
         <div style={{ fontSize: "12px", lineHeight: "1.4" }}>
           <div>Status: <b>{running ? "Running" : "Stopped"}</b></div>
           <div>Widevine: <b>{widevineInstalled ? "Installed" : "Not installed"}</b></div>
@@ -172,11 +212,38 @@ const ChromePanel = () => {
 };
 
 export default definePlugin(() => {
+  let menuPosition = 5;
+  let showMenuEntry = true;
+  let unpatch = () => {};
+
+  const refreshSettings = async () => {
+    try {
+      const r:any = await getSettings();
+      const p = r?.result ?? r;
+      if (typeof p?.menu_position === "number") menuPosition = p.menu_position;
+      if (typeof p?.show_menu_entry === "boolean") showMenuEntry = p.show_menu_entry;
+    } catch (e) {
+      console.error("[DeckyChrome] settings load failed", e);
+    }
+  };
+
+  refreshSettings().then(() => {
+    unpatch = patchMenu({
+      getPosition: () => menuPosition,
+      getEnabled: () => showMenuEntry,
+      onClick: () => { launchBrowser("https://www.google.com", true).catch(console.error); },
+    });
+  });
+
+  const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
+
   return {
     name: "Decky Chrome",
     titleView: <div className={staticClasses.Title}>Decky Chrome</div>,
-    content: <ChromePanel />,
+    content: <ChromePanel menuPosition={menuPosition} showMenuEntry={showMenuEntry} onMenuSettingsChange={onMenuSettingsChange} />,
     icon: <FaChrome />,
-    onDismount() {},
+    onDismount() {
+      try { unpatch(); } catch {}
+    },
   };
 });
