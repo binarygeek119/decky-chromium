@@ -92,7 +92,11 @@ export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => b
 
             const itemIndexes = getMenuItemIndexes(menuItems);
             const menuItem = menuItems.find(isMenuItemElt) as { props: MainMenuItemProps; type: any };
-            if (!menuItem) return ret2;
+            if (!menuItem) {
+              console.log("[DeckyChromium] Menu patch: menu item template not found");
+              return ret2;
+            }
+            console.log("[DeckyChromium] Menu patch: found items", itemIndexes.length);
 
             const useIconAsProp = !!menuItem.props.icon;
             const propsToAdd: any = {
