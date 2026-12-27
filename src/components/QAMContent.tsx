@@ -243,7 +243,7 @@ export const QAMContent: VFC = ({ }) => {
                         Kill Browser
                     </ButtonItem>
                 </PanelSectionRow>
-                <SocialButton icon={<SiGithub />} url='https://github.com/jessebofill/DeckWebBrowser#readme' minHeight='40px'>
+                <SocialButton icon={<SiGithub />} url='https://github.com/binarygeek119/decky-chromium' minHeight='40px'>
                     Plugin GitHub
                 </SocialButton>
                 <SocialButton icon={<SiKofi />} url='https://ko-fi.com/jessebofill' minHeight='40px'>
