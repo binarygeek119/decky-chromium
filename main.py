@@ -170,8 +170,14 @@ class Plugin:
         return {"success": True, "items": items}
 
     async def get_speed_dial_url(self):
-        path = self._write_speed_dial_html()
-        return {"success": True, "url": Path(path).as_uri()}
+        self._write_speed_dial_html()
+        port = 51212
+        try:
+            if hasattr(self, "ws_server") and self.ws_server:
+                port = await self.ws_server.getPort()
+        except Exception:
+            pass
+        return {"success": True, "url": f"http://127.0.0.1:{port}/speeddial"}
 
     def _local_version(self):
         try:
