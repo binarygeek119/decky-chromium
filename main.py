@@ -86,6 +86,25 @@ class Plugin:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    async def navigate_chromium(self, url: str) -> dict:
+        try:
+            if not url:
+                return {"success": False, "error": "URL required"}
+            if not self.chromium_tab:
+                await self._init_chromium_tab()
+            if not self.shared_js_tab:
+                self.shared_js_tab = await get_tab("SharedJSContext")
+                await self.shared_js_tab.open_websocket()
+            await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
+            return {"success": True, "url": url}
+        except Exception as e:
+            decky.logger.exception(f"navigate_chromium failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    async def get_current_url(self) -> dict:
+        # Best-effort: not tracked; return home as fallback
+        return {"success": True, "url": self.settings.getSetting("home_url", "https://www.google.com")}
+
     # -------------------------
     # Widevine (Steam CEF)
     # -------------------------
@@ -219,6 +238,37 @@ class Plugin:
         self.settings.setSetting("menu_position", menu_position)
         self.settings.setSetting("show_menu_entry", bool(show_menu_entry))
         return {"success": True, "menu_position": menu_position, "show_menu_entry": bool(show_menu_entry)}
+
+    # -------------------------
+    # Speed Dial
+    # -------------------------
+    async def get_speed_dial(self) -> dict:
+        items = self.settings.getSetting("speed_dial", [])
+        if not isinstance(items, list):
+            items = []
+        return {"success": True, "items": items}
+
+    async def add_speed_dial(self, url: str, title: str = "") -> dict:
+        url = (url or "").strip()
+        if not url:
+            return {"success": False, "error": "URL is required"}
+        items = self.settings.getSetting("speed_dial", [])
+        if not isinstance(items, list):
+            items = []
+        # avoid duplicates
+        if not any((i.get("url") == url) for i in items if isinstance(i, dict)):
+            items.append({"url": url, "title": (title or url).strip()})
+            self.settings.setSetting("speed_dial", items)
+        return {"success": True, "items": items}
+
+    async def remove_speed_dial(self, url: str) -> dict:
+        url = (url or "").strip()
+        items = self.settings.getSetting("speed_dial", [])
+        if not isinstance(items, list):
+            items = []
+        items = [i for i in items if not (isinstance(i, dict) and i.get("url") == url)]
+        self.settings.setSetting("speed_dial", items)
+        return {"success": True, "items": items}
 
     # -------------------------
     # Updates

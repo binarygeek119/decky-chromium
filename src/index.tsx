@@ -15,13 +15,58 @@ const checkUpdate = callable<[], any>("check_update");
 const doUpdate = callable<[], any>("do_update");
 const openChromiumPage = callable<[url?: string], any>("open_chromium_page");
 const hideChromiumPage = callable<[], any>("hide_chromium_page");
+const navigateChromium = callable<[url: string], any>("navigate_chromium");
+const addSpeedDial = callable<[url: string, title: string], any>("add_speed_dial");
+const getSpeedDial = callable<[], any>("get_speed_dial");
 
 const BrowserPage = () => {
+  const [url, setUrl] = useState("https://www.google.com");
+  const [busy, setBusy] = useState(false);
+
   useEffect(() => {
-    openChromiumPage().catch(console.error);
+    (async () => {
+      try {
+        const h:any = await getHomeUrl();
+        const hp = h?.result ?? h;
+        if (hp?.home_url) setUrl(hp.home_url);
+        await openChromiumPage(hp?.home_url || "https://www.google.com");
+      } catch (e) { console.error(e); }
+    })();
     return () => { hideChromiumPage().catch(console.error); };
   }, []);
-  return <div style={{ width: "100%", height: "100%" }} />;
+
+  const go = async () => {
+    const u = (url || "").trim();
+    if (!u) return;
+    setBusy(true);
+    try { await navigateChromium(u); } catch(e) { console.error(e); }
+    setBusy(false);
+  };
+
+  const addToSpeedDial = async () => {
+    const u = (url || "").trim();
+    if (!u) return;
+    setBusy(true);
+    try { await addSpeedDial(u, u); } catch(e) { console.error(e); }
+    setBusy(false);
+  };
+
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{ display: "flex", gap: "8px", padding: "8px", background: "#0e141b", alignItems: "center" }}>
+        <input
+          value={url}
+          onChange={(e: any) => setUrl(e?.target?.value ?? "")}
+          onKeyDown={(e: any) => { if (e.key === "Enter") go(); }}
+          placeholder="Enter URL..."
+          style={{ flex: 1, padding: "8px", borderRadius: "4px", border: "1px solid #333", background: "#1a1f26", color: "white" }}
+        />
+        <ButtonItem onClick={go} disabled={busy}>Go</ButtonItem>
+        <ButtonItem onClick={addToSpeedDial} disabled={busy}>SpeedDial</ButtonItem>
+      </div>
+      <div style={{ flex: 1 }} />
+    </div>
+  );
 };
 
 const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuPosition:number; showMenuEntry:boolean; onMenuSettingsChange:(p:number,s:boolean)=>void}) => {
