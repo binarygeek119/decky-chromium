@@ -1,6 +1,6 @@
 import { PanelSection, PanelSectionRow, ButtonItem, TextField, staticClasses, SliderField, ToggleField } from "@decky/ui";
 import { definePlugin, callable, routerHook } from "@decky/api";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { FaChrome } from "react-icons/fa";
 import { patchMenu } from "./patches/menuPatch";
 
@@ -18,6 +18,122 @@ const hideChromiumPage = callable<[], any>("hide_chromium_page");
 const navigateChromium = callable<[url: string], any>("navigate_chromium");
 const addSpeedDial = callable<[url: string, title: string], any>("add_speed_dial");
 const getSpeedDial = callable<[], any>("get_speed_dial");
+
+const SpeedDialPage = () => {
+  const [items, setItems] = useState<any[]>([]);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const load = async () => {
+    try {
+      const r:any = await getSpeedDial();
+      const p = r?.result ?? r;
+      setItems(Array.isArray(p?.items) ? p.items : []);
+    } catch (e) { console.error(e); }
+  };
+
+  useEffect(() => { load(); }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const el = containerRef.current;
+      if (!el) return;
+      if (e.key === "PageUp") { e.preventDefault(); el.scrollBy({ top: -300, behavior: "smooth" }); }
+      if (e.key === "PageDown") { e.preventDefault(); el.scrollBy({ top: 300, behavior: "smooth" }); }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
+    let raf = 0;
+    const poll = () => {
+      const el = containerRef.current;
+      const pads = (navigator.getGamepads ? navigator.getGamepads() : []) as any[];
+      for (const gp of pads) {
+        if (!gp || !el) continue;
+        // L2/R2 are commonly buttons 6/7
+        if (gp.buttons?.[6]?.pressed) el.scrollBy({ top: -20, behavior: "auto" });
+        if (gp.buttons?.[7]?.pressed) el.scrollBy({ top: 20, behavior: "auto" });
+      }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  const openItem = async (url: string) => {
+    try { await navigateChromium(url); } catch (e) { console.error(e); }
+    // go back to browser page
+    window.location.hash = "/decky-chromium";
+    // router navigation fallback
+    try { (routerHook as any).navigate?.("/decky-chromium"); } catch {}
+  };
+
+  const faviconFor = (url: string) => {
+    try {
+      const u = new URL(url);
+      return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(u.hostname)}&sz=128`;
+    } catch {
+      return "";
+    }
+  };
+
+  return (
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#0e141b", color: "white" }}>
+      <div style={{ padding: "16px 24px", borderBottom: "1px solid #2a2f36" }}>
+        <h2 style={{ margin: 0 }}>Speed Dial</h2>
+        <div style={{ opacity: 0.7, fontSize: "12px", marginTop: "4px" }}>Saved pages</div>
+      </div>
+
+      <div ref={containerRef} style={{ flex: 1, overflowY: "auto", padding: "24px" }}>
+        {items.length === 0 ? (
+          <div style={{ opacity: 0.7 }}>No saved pages yet. Use the SpeedDial button in the browser URL bar.</div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "16px" }}>
+            {items.map((item: any, idx: number) => (
+              <button
+                key={item.url + idx}
+                onClick={() => openItem(item.url)}
+                style={{
+                  background: "#1a1f26",
+                  border: "1px solid #2f3640",
+                  borderRadius: "8px",
+                  padding: "16px",
+                  color: "white",
+                  cursor: "pointer",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  gap: "10px",
+                  minHeight: "140px"
+                }}
+              >
+                <img
+                  src={faviconFor(item.url)}
+                  alt=""
+                  style={{ width: "64px", height: "64px", borderRadius: "8px", background: "#111" }}
+                  onError={(e: any) => { e.target.style.display = "none"; }}
+                />
+                <div style={{ fontSize: "14px", textAlign: "center", wordBreak: "break-word" }}>
+                  {item.title || item.url}
+                </div>
+                <div style={{ fontSize: "11px", opacity: 0.6, textAlign: "center", wordBreak: "break-word" }}>
+                  {item.url}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={{ padding: "10px 24px", borderTop: "1px solid #2a2f36", fontSize: "12px", opacity: 0.8, display: "flex", justifyContent: "space-between" }}>
+        <div>L2 / R2: Scroll up/down</div>
+        <div>{items.length} saved</div>
+      </div>
+    </div>
+  );
+};
 
 const BrowserPage = () => {
   const [url, setUrl] = useState("https://www.google.com");
@@ -63,6 +179,7 @@ const BrowserPage = () => {
         />
         <ButtonItem onClick={go} disabled={busy}>Go</ButtonItem>
         <ButtonItem onClick={addToSpeedDial} disabled={busy}>SpeedDial</ButtonItem>
+        <ButtonItem onClick={() => { (routerHook as any).navigate?.("/decky-chromium/speeddial"); (window as any).location.hash = "#/decky-chromium/speeddial"; }} disabled={busy}>SpeedDial Page</ButtonItem>
       </div>
       <div style={{ flex: 1 }} />
     </div>
@@ -278,6 +395,7 @@ export default definePlugin(() => {
   });
 
   routerHook.addRoute("/decky-chromium", () => <BrowserPage />);
+  routerHook.addRoute("/decky-chromium/speeddial", () => <SpeedDialPage />);
 
   const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
 
@@ -289,6 +407,7 @@ export default definePlugin(() => {
     onDismount() {
       try { unpatch(); } catch {}
       routerHook.removeRoute("/decky-chromium");
+      routerHook.removeRoute("/decky-chromium/speeddial");
     },
   };
 });
