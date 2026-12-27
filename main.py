@@ -449,13 +449,14 @@ class Plugin:
                 else:
                     shutil.copy2(item, dst)
 
+            restarted = False
             try:
                 subprocess.Popen(["systemctl", "restart", "plugin_loader.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                restarted = True
             except Exception as e:
                 decky.logger.warning(f"Update installed but restart failed: {e}")
-                return {"success": True, "updated": True, "restarted": False, "version": info.get("latest"), "message": "Updated. Please restart plugin loader manually."}
 
-            return {"success": True, "updated": True, "restarted": True, "version": info.get("latest")}
+            return {"success": True, "updated": True, "restarted": restarted, "version": info.get("latest"), "message": "Update installed. Restarting plugin loader..." if restarted else "Update installed. Restart plugin loader manually."}
         except Exception as e:
             decky.logger.exception(f"Update failed: {e}")
             return {"success": False, "error": str(e)}
