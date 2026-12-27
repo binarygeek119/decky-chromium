@@ -5,7 +5,16 @@ import shutil
 import urllib.request
 import zipfile
 import tarfile
+import sys
 from pathlib import Path
+
+# Ensure plugin dir is importable (Decky loader context)
+PLUGIN_DIR_PATH = os.path.dirname(__file__)
+if PLUGIN_DIR_PATH not in sys.path:
+    sys.path.insert(0, PLUGIN_DIR_PATH)
+PY_MODULES = os.path.join(PLUGIN_DIR_PATH, "py_modules")
+if os.path.isdir(PY_MODULES) and PY_MODULES not in sys.path:
+    sys.path.insert(0, PY_MODULES)
 
 import decky
 from settings import SettingsManager
