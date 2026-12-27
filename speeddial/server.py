@@ -78,24 +78,78 @@ def load_favorites():
         return []
 
 
+def refresh_thumbnail(url):
+    if not url:
+        return {"success": False, "error": "missing url"}
+    import urllib.request, ssl
+    thumb = _thumb_name_for_url(url)
+    thumb_dir = os.path.join(HERE, "thumbs")
+    os.makedirs(thumb_dir, exist_ok=True)
+    thumb_path = os.path.join(thumb_dir, thumb)
+    shot_url = "https://image.thum.io/get/width/640/crop/360/noanimate/" + url
+    req = urllib.request.Request(shot_url, headers={"User-Agent": "decky-chromium"})
+    try:
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+        except Exception:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+                data = resp.read()
+        if not data:
+            return {"success": False, "error": "empty response"}
+        with open(thumb_path, "wb") as f:
+            f.write(data)
+        return {"success": True, "thumb": f"/thumbs/{thumb}"}
+    except Exception as e:
+        return {"success": False, "error": str(e)}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
 
+    def _send_json(self, obj, status=200):
+        payload = json.dumps(obj).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         if parsed.path == "/api/favorites":
-            payload = json.dumps({"items": load_favorites()}).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(payload)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(payload)
+            self._send_json({"items": load_favorites()})
+            return
+        if parsed.path == "/api/refresh_thumbnail":
+            from urllib.parse import parse_qs
+            qs = parse_qs(parsed.query or "")
+            url = (qs.get("url") or [""])[0]
+            result = refresh_thumbnail(url)
+            self._send_json(result, 200 if result.get("success") else 500)
             return
         if parsed.path in ("/", ""):
             self.path = "/speeddial.html"
         return super().do_GET()
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/refresh_thumbnail":
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+                body = self.rfile.read(length) if length > 0 else b"{}"
+                data = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                data = {}
+            url = data.get("url") or ""
+            result = refresh_thumbnail(url)
+            self._send_json(result, 200 if result.get("success") else 500)
+            return
+        self.send_error(404)
 
     def log_message(self, fmt, *args):
         # keep logs quiet
