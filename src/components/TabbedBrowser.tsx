@@ -27,14 +27,14 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
             return;
         }
         if (id === "__speeddial__") {
+            const fallback = "file:///home/deck/.config/decky-chromium/speeddial.html";
             try {
                 const { backendService } = await import("../classes/BackendService");
-                const res: any = await backendService.getSpeedDialUrl();
+                const res: any = await backendService.serverApi!.callPluginMethod("get_speed_dial_url");
                 const r = (res as any)?.result ?? res;
-                if (r?.url) tabManager.activeTabLoad(r.url);
-                else tabManager.activeTabLoad("file:///home/deck/.config/decky-chromium/speeddial.html");
+                tabManager.activeTabLoad(r?.url || fallback);
             } catch {
-                tabManager.activeTabLoad("file:///home/deck/.config/decky-chromium/speeddial.html");
+                tabManager.activeTabLoad(fallback);
             }
             return;
         }
