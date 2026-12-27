@@ -182,6 +182,36 @@ export const QAMContent: VFC = ({ }) => {
 
                 </>
             }
+            <PanelSection title='Updates'>
+                <PanelSectionRow>
+                    <ButtonItem
+                        layout='below'
+                        onClick={async () => {
+                            const res: any = await backendService.checkUpdate();
+                            const r = (res as any)?.result ?? res;
+                            if (!r?.success) { alert('Update check failed: ' + (r?.error || 'unknown error')); return; }
+                            if (r?.update_available) alert(`Update available: v${r.current} -> v${r.latest}. Use "Update Plugin" to install.`);
+                            else alert(`Up to date (v${r.current || '?'})`);
+                        }}
+                    >
+                        Check for Updates
+                    </ButtonItem>
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <ButtonItem
+                        layout='below'
+                        onClick={async () => {
+                            const res: any = await backendService.doUpdate();
+                            const r = (res as any)?.result ?? res;
+                            if (r?.success && r?.updated) alert(`Updated to v${r.version || 'latest'}. Restarting plugin loader...`);
+                            else if (r?.success) alert(r?.message || 'Already up to date.');
+                            else alert('Update failed: ' + (r?.error || 'unknown error'));
+                        }}
+                    >
+                        Update Plugin
+                    </ButtonItem>
+                </PanelSectionRow>
+            </PanelSection>
             <PanelSection title='other'>
                 <PanelSectionRow>
                     <ButtonItem layout='below' onClick={() => openUrl('localhost:8080', true)}>

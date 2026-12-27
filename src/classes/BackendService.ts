@@ -35,6 +35,14 @@ class BackendService {
     async installWidevine() {
         return this.serverApi!.callPluginMethod('install_widevine');
     }
+
+    async checkUpdate() {
+        return this.serverApi!.callPluginMethod('check_update');
+    }
+
+    async doUpdate() {
+        return this.serverApi!.callPluginMethod('do_update');
+    }
 }
 
 export const backendService = new BackendService()
