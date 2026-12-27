@@ -1,4 +1,4 @@
-import { findModuleChild } from 'decky-frontend-lib';
+import { findInModulesOrScopes } from './moduleCompat';
 
 interface SleepManager {
   RegisterForNotifyResumeFromSuspend: (cb: () => void) => { unregister: () => void };
