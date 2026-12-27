@@ -2,9 +2,8 @@ import asyncio
 import json
 import os
 import sys
-from typing import Dict, Optional
 
-# Add py_modules to path for websockets
+# Add py_modules to path for websockets and aiohttp
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'py_modules'))
 
 import decky
@@ -17,6 +16,14 @@ try:
 except ImportError:
     WEBSOCKETS_AVAILABLE = False
     decky.logger.warning("websockets module not available - CDP communication disabled")
+
+# Try to import aiohttp
+try:
+    import aiohttp
+    AIOHTTP_AVAILABLE = True
+except ImportError:
+    AIOHTTP_AVAILABLE = False
+    decky.logger.warning("aiohttp module not available - HTTP requests disabled")
 
 class ChromeDevToolsProtocol:
     """Manages CDP connections to Steam's CEF browser instances"""
@@ -31,7 +38,18 @@ class ChromeDevToolsProtocol:
     async def _get_cdp_targets(self) -> list:
         """Get list of available CDP targets from Steam's CEF"""
         try:
-            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
+            # First get the browser WebSocket URL
+            async with websockets.connect("ws://127.0.0.1:8080/json/version") as ws:
+                response = await ws.recv()
+                version_data = json.loads(response)
+                browser_ws_url = version_data.get("webSocketDebuggerUrl")
+            
+            if not browser_ws_url:
+                decky.logger.error("No webSocketDebuggerUrl found in CEF version response")
+                return []
+            
+            # Connect to the browser and get targets
+            async with websockets.connect(browser_ws_url) as ws:
                 await ws.send(json.dumps({"id": 1, "method": "Target.getTargets"}))
                 response = await ws.recv()
                 data = json.loads(response)
@@ -43,9 +61,18 @@ class ChromeDevToolsProtocol:
     async def create_tab(self, url: str = "https://www.google.com") -> Optional[str]:
         """Create a new browser tab via CDP"""
         try:
-            # Connect to Steam's CEF debugging port
-            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
-                # Create a new target (browser tab)
+            # First get the browser WebSocket URL
+            async with websockets.connect("ws://127.0.0.1:8080/json/version") as ws:
+                response = await ws.recv()
+                version_data = json.loads(response)
+                browser_ws_url = version_data.get("webSocketDebuggerUrl")
+            
+            if not browser_ws_url:
+                decky.logger.error("No webSocketDebuggerUrl found in CEF version response")
+                return None
+            
+            # Connect to the browser and create a new target
+            async with websockets.connect(browser_ws_url) as ws:
                 create_cmd = {
                     "id": 1,
                     "method": "Target.createTarget",
@@ -88,7 +115,7 @@ class ChromeDevToolsProtocol:
             target_id = self.target_ids[tab_id]
             
             # Connect to the specific target
-            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            target_ws_url = f"ws://127.0.0.1:{self.cef_port}/devtools/page/{target_id}"
             
             async with websockets.connect(target_ws_url) as ws:
                 navigate_cmd = {
@@ -113,7 +140,7 @@ class ChromeDevToolsProtocol:
         
         try:
             target_id = self.target_ids[tab_id]
-            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            target_ws_url = f"ws://127.0.0.1:{self.cef_port}/devtools/page/{target_id}"
             
             async with websockets.connect(target_ws_url) as ws:
                 cmd = {"id": 1, "method": "Page.navigate", "params": {"url": "javascript:history.back()"}}
@@ -131,7 +158,7 @@ class ChromeDevToolsProtocol:
         
         try:
             target_id = self.target_ids[tab_id]
-            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            target_ws_url = f"ws://127.0.0.1:{self.cef_port}/devtools/page/{target_id}"
             
             async with websockets.connect(target_ws_url) as ws:
                 cmd = {"id": 1, "method": "Page.navigate", "params": {"url": "javascript:history.forward()"}}
@@ -149,7 +176,7 @@ class ChromeDevToolsProtocol:
         
         try:
             target_id = self.target_ids[tab_id]
-            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            target_ws_url = f"ws://127.0.0.1:{self.cef_port}/devtools/page/{target_id}"
             
             async with websockets.connect(target_ws_url) as ws:
                 cmd = {"id": 1, "method": "Page.reload"}
@@ -168,8 +195,18 @@ class ChromeDevToolsProtocol:
         try:
             target_id = self.target_ids[tab_id]
             
+            # First get the browser WebSocket URL
+            async with websockets.connect("ws://127.0.0.1:8080/json/version") as ws:
+                response = await ws.recv()
+                version_data = json.loads(response)
+                browser_ws_url = version_data.get("webSocketDebuggerUrl")
+            
+            if not browser_ws_url:
+                decky.logger.error("No webSocketDebuggerUrl found in CEF version response")
+                return False
+            
             # Close the target via CDP
-            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
+            async with websockets.connect(browser_ws_url) as ws:
                 cmd = {
                     "id": 1,
                     "method": "Target.closeTarget",
@@ -207,7 +244,7 @@ class ChromeDevToolsProtocol:
         """Set the active tab"""
         if tab_id not in self.tabs:
             return False
-        await self.settings.set("active_tab", tab_id)
+        self.settings.setSetting("active_tab", tab_id)
         return True
 
 class Plugin:
@@ -224,9 +261,21 @@ class Plugin:
             return
         
         # Test connection to Steam's CEF
+        if not AIOHTTP_AVAILABLE:
+            decky.logger.error("aiohttp module not available - cannot connect to CEF")
+            return
+        
         try:
-            async with websockets.connect(f"ws://localhost:{self.cdp.cef_port}/json/version") as ws:
-                decky.logger.info(f"Successfully connected to Steam CEF on port {self.cdp.cef_port}")
+            # First get the browser WebSocket URL via HTTP
+            async with aiohttp.ClientSession() as session:
+                async with session.get(f"http://127.0.0.1:{self.cdp.cef_port}/json/version") as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        browser_ws_url = data.get('webSocketDebuggerUrl')
+                        decky.logger.info(f"Successfully connected to Steam CEF on port {self.cdp.cef_port}")
+                        decky.logger.info(f"Browser WebSocket URL: {browser_ws_url}")
+                    else:
+                        decky.logger.error(f"Failed to get CEF version: HTTP {resp.status}")
         except Exception as e:
             decky.logger.error(f"Failed to connect to Steam CEF on port {self.cdp.cef_port}: {e}")
             decky.logger.info("Make sure 'Allow Remote CEF Debugging' is enabled in Steam settings")
