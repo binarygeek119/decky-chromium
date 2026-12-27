@@ -92,7 +92,7 @@ The plugin has two parts:
 
 - Navigation history (back/forward) requires browser IPC which is not yet implemented
 - Browser runs as a separate process, not embedded in the Steam UI
-- Requires Google Chrome to be installed on the system
+- Requires Google Chrome to be installed on the system (available as flatpak: `com.google.Chrome`)
 
 ## Future Enhancements
 

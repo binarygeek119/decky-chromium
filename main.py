@@ -19,8 +19,9 @@ class Plugin:
             
             # Launch Chrome in the background
             # Using --start-fullscreen for better Gaming Mode experience
+            # Chrome is installed as a flatpak on SteamOS
             self.browser_process = subprocess.Popen([
-                "google-chrome-stable",
+                "flatpak", "run", "com.google.Chrome",
                 "--start-fullscreen",
                 "--kiosk",
                 "--incognito",
