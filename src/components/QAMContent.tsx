@@ -193,10 +193,11 @@ export const QAMContent: VFC = ({ }) => {
                     <ButtonItem
                         layout='below'
                         onClick={async () => {
+                            toaster.toast({ title: 'Widevine', body: 'Installing Widevine... this may take a minute.' });
                             const res: any = await backendService.installWidevine();
                             const r = (res as any)?.result ?? res;
-                            if (r?.success) alert('Widevine installed. Restart Steam to take effect.');
-                            else alert('Widevine install failed: ' + (r?.error || 'unknown error'));
+                            if (r?.success) toaster.toast({ title: 'Widevine Installed', body: 'Restart Steam to take effect.' });
+                            else toaster.toast({ title: 'Widevine Install Failed', body: r?.error || 'unknown error' });
                         }}
                     >
                         Install Widevine
