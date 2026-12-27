@@ -62,6 +62,7 @@ jobs:
             README.md
             LICENSE
             py_modules/
+            tab_utils/
           if-no-files-found: error
 
   release:

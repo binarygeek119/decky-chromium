@@ -18,6 +18,8 @@ const checkDependencies = callable<[], any>("check_dependencies");
 const installDependencies = callable<[], any>("install_dependencies");
 const checkUpdate = callable<[], any>("check_update");
 const doUpdate = callable<[], any>("do_update");
+const openChromiumPage = callable<[url?: string], any>("open_chromium_page");
+const hideChromiumPage = callable<[], any>("hide_chromium_page");
 
 const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuPosition:number; showMenuEntry:boolean; onMenuSettingsChange:(p:number,s:boolean)=>void}) => {
   const [url, setUrl] = useState("https://www.google.com");
@@ -326,15 +328,11 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
 };
 
 const BrowserPage = () => {
-  return (
-    <div style={{ padding: "24px", color: "white" }}>
-      <h1 style={{ marginBottom: "8px" }}>Decky Chromium</h1>
-      <p style={{ opacity: 0.8, marginBottom: "16px" }}>Launch the fullscreen Chromium browser from the Quick Access panel settings, or use the button below.</p>
-      <ButtonItem onClick={() => { launchBrowser("https://www.google.com", true).catch(console.error); }}>
-        Launch Browser (Fullscreen)
-      </ButtonItem>
-    </div>
-  );
+  useEffect(() => {
+    openChromiumPage("https://www.google.com").catch(console.error);
+    return () => { hideChromiumPage().catch(console.error); };
+  }, []);
+  return <div style={{ width: "100%", height: "100%" }} />;
 };
 
 export default definePlugin(() => {

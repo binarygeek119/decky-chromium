@@ -11,6 +11,9 @@ from pathlib import Path
 
 import decky
 from settings import SettingsManager
+from tab_utils.tab import create_chromium_tab, setup_chromium_tab, boot_chromium
+from tab_utils.cdp import get_tab
+from asyncio import sleep, create_task
 
 PLUGIN_DIR = Path(decky.DECKY_PLUGIN_DIR)
 BROWSER_SCRIPT = PLUGIN_DIR / "browser" / "main.py"
@@ -22,6 +25,8 @@ class Plugin:
     def __init__(self):
         self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.browser_process = None
+        self.chromium_tab = None
+        self.shared_js_tab = None
 
     def _venv_python(self) -> Path:
         return Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "venv" / "bin" / "python"
@@ -156,6 +161,38 @@ class Plugin:
             decky.logger.exception(f"Update check failed: {e}")
             return {"success": False, "error": str(e), "current": self._local_version()}
 
+    async def _init_chromium_tab(self):
+        home = self.settings.getSetting("home_url", "https://www.google.com")
+        self.chromium_tab = await create_chromium_tab(home)
+        await setup_chromium_tab(self.chromium_tab)
+        await boot_chromium(self.chromium_tab, home)
+        self.shared_js_tab = await get_tab("SharedJSContext")
+        await self.shared_js_tab.open_websocket()
+        decky.logger.info("Steam CEF Chromium tab initialized")
+
+    async def open_chromium_page(self, url: str = None) -> dict:
+        try:
+            if not self.chromium_tab:
+                await self._init_chromium_tab()
+            if not self.shared_js_tab:
+                self.shared_js_tab = await get_tab("SharedJSContext")
+                await self.shared_js_tab.open_websocket()
+            if url:
+                await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
+            await self.shared_js_tab.evaluate("window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetVisible(true); window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetFocus(true);")
+            return {"success": True}
+        except Exception as e:
+            decky.logger.exception(f"open_chromium_page failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    async def hide_chromium_page(self) -> dict:
+        try:
+            if self.shared_js_tab:
+                await self.shared_js_tab.evaluate("window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetVisible(false); window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetFocus(false);")
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     async def do_update(self) -> dict:
         try:
             info = await self.check_update()
@@ -221,10 +258,28 @@ class Plugin:
 
     async def _main(self):
         decky.logger.info("Decky Chromium (QtWebEngine) plugin loaded")
+        # Initialize embedded Steam CEF browser view (Deckcord-style)
+        try:
+            await self._init_chromium_tab()
+        except Exception as e:
+            decky.logger.error(f"Failed to init Steam CEF browser tab: {e}")
 
     async def _unload(self):
         decky.logger.info("Decky Chromium unloading")
         await self.stop_browser()
+        try:
+            if self.shared_js_tab:
+                await self.shared_js_tab.open_websocket()
+                await self.shared_js_tab.evaluate("""
+                    if (window.CHROMIUM_TAB) {
+                        try { window.CHROMIUM_TAB.m_browserView.SetVisible(false); } catch(e) {}
+                        try { window.CHROMIUM_TAB.Destroy(); } catch(e) {}
+                        window.CHROMIUM_TAB = undefined;
+                    }
+                """)
+                await self.shared_js_tab.close_websocket()
+        except Exception:
+            pass
 
     async def _uninstall(self):
         decky.logger.info("Decky Chromium uninstalling")
