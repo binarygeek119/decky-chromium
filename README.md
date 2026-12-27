@@ -1,23 +1,31 @@
 # Decky Chrome
 
-A web browser plugin for Decky Loader on Steam Deck that uses Steam's built-in Chromium Embedded Framework (CEF).
+A web browser plugin for Decky Loader on Steam Deck with WebSocket-based CDP (Chrome DevTools Protocol) communication.
 
 ## Features
 
 - **Multiple Tabs** - Open and manage multiple browser tabs
 - **Navigation Controls** - Back, forward, reload buttons
 - **URL Bar** - Enter URLs directly or use the Go button
-- **Steam CEF Integration** - Uses Steam's built-in browser engine (no separate Chrome process needed)
-- **Gamepad Support** - Navigate using Steam Deck controls
+- **WebSocket CDP** - Real-time communication with browser tabs
+- **Tab State Management** - Persistent tab tracking and state
 
 ## Architecture
 
-This plugin integrates with Steam's Chromium Embedded Framework (CEF) using the same approach as [DeckWebBrowser](https://github.com/jessebofill/DeckWebBrowser):
+This plugin uses a WebSocket-based architecture to communicate with browser tabs:
 
-- Uses `Router.WindowStore.GamepadUIMainWindowInstance` to access Steam's browser APIs
-- Creates browser views via `windowRouter.CreateBrowserView()`
-- Manages multiple tabs with proper state management
-- No external browser process required
+1. **Python Backend** (`main.py`): Manages browser tabs and WebSocket server on port 8080
+2. **Client Script** (`client.js`): Injected into browser tabs for CDP communication
+3. **React Frontend** (`src/index.tsx`): UI for controlling the browser
+4. **Settings** (`settings.py`): Persistent configuration storage
+
+### How It Works
+
+1. Backend starts a WebSocket server on `localhost:8080`
+2. When a tab is created, the client script connects to the WebSocket
+3. The client registers itself with the backend using a unique tab ID
+4. CDP commands (navigate, reload, etc.) are sent over WebSocket
+5. The client executes commands and reports state changes back
 
 ## Installation
 
@@ -32,15 +40,15 @@ Install via the Decky Loader plugin store, or manually:
 1. Open the Quick Access menu (the `...` button)
 2. Navigate to the Decky tab
 3. Select "Decky Chrome"
-4. Use the tab bar to manage multiple tabs
-5. Enter URLs in the URL bar and press Enter or click "Go"
+4. Click "+" to create a new tab
+5. Enter a URL and press Enter or click "Go"
 
 ## Development
 
 ### Prerequisites
 
-- Node.js v16.14+
-- pnpm v9
+- Node.js 20+
+- pnpm 9+
 
 ### Building
 
@@ -60,40 +68,32 @@ pnpm run watch
 ```
 deckychromium/
 ├── src/
-│   ├── index.tsx                    # Main plugin entry point
-│   ├── init.ts                      # Steam CEF initialization
-│   ├── classes/
-│   │   ├── ChromeTabManager.ts      # Tab management using Steam CEF
-│   │   └── SettingsManager.ts       # Settings persistence
-│   └── components/
-│       └── ChromeContent.tsx        # Main UI component
-├── main.py                          # Python backend (settings only)
+│   └── index.tsx                    # React frontend
+├── main.py                          # Python backend with WebSocket server
+├── client.js                        # CDP client script for browser tabs
+├── settings.py                      # Settings management
 ├── plugin.json                      # Plugin metadata
 └── package.json                     # Node dependencies
 ```
 
-## Technical Details
+## GitHub Actions
 
-### How It Works
+The plugin is automatically built and released via GitHub Actions:
+- Every push triggers a build
+- Tags with `v*` pattern create releases
+- Release artifacts are available for download
 
-1. **Steam CEF Access**: The plugin accesses Steam's internal browser APIs through `Router.WindowStore?.GamepadUIMainWindowInstance`
+## Requirements
 
-2. **Browser Views**: Each tab creates a browser view using `windowRouter.CreateBrowserView('DeckyChrome')`
-
-3. **Tab Management**: The `ChromeTabManager` class handles creating, closing, and switching between tabs
-
-4. **UI Updates**: The React component polls the tab manager every 500ms to update the UI with current tab state
-
-### Limitations
-
-- The browser view renders within Steam's compositor, so you'll see a placeholder in the plugin UI
-- Full CEF integration requires additional work to properly display the browser view in the Steam UI
-- Some advanced features (gamepad navigation, bookmarks, etc.) need to be implemented
+- Decky Loader installed on Steam Deck
+- Node.js 20+ (for building)
+- pnpm 9+ (for building)
 
 ## Credits
 
-Based on the architecture of [DeckWebBrowser](https://github.com/jessebofill/DeckWebBrowser) by jessebofill.
+WebSocket architecture inspired by [DeckWebBrowser](https://github.com/jessebofill/DeckWebBrowser).
 
 ## License
 
 BSD-3-Clause
+
