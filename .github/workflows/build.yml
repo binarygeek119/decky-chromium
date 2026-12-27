@@ -50,7 +50,7 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: decky-chrome
+          name: decky-chromium
           path: |
             dist/
             browser/
@@ -80,15 +80,15 @@ jobs:
       - name: Download build artifact
         uses: actions/download-artifact@v4
         with:
-          name: decky-chrome
-          path: decky-chrome
+          name: decky-chromium
+          path: decky-chromium
 
       - name: Create distribution zip
         run: |
-          mkdir -p package/decky-chrome
-          cp -r decky-chrome/* package/decky-chrome/
+          mkdir -p package/decky-chromium
+          cp -r decky-chromium/* package/decky-chromium/
           cd package
-          zip -r "../decky-chrome-${{ github.ref_name }}.zip" decky-chrome
+          zip -r "../decky-chromium-${{ github.ref_name }}.zip" decky-chromium
 
       - name: Build release notes
         id: notes
@@ -102,16 +102,16 @@ jobs:
             echo "Fullscreen Chromium browser plugin for Steam Deck (QtWebEngine) with Decky Loader."
             echo ""
             echo "### Install (Decky: Install from ZIP)"
-            printf '1. Download `%s` from the Assets below.\n' "decky-chrome-${TAG}.zip"
+            printf '1. Download `%s` from the Assets below.\n' "decky-chromium-${TAG}.zip"
             echo "2. In Decky Loader: Settings/Developer -> Install Plugin from ZIP."
             echo "3. Restart plugin loader / Steam if needed."
             echo ""
             echo "### Manual install (SSH)"
             echo '```bash'
             echo "cd /tmp"
-            echo "curl -L -o decky-chrome.zip https://github.com/binarygeek119/decky-chromium/releases/download/${TAG}/decky-chrome-${TAG}.zip"
-            echo "sudo rm -rf /home/deck/homebrew/plugins/decky-chrome"
-            echo "sudo unzip -o decky-chrome.zip -d /home/deck/homebrew/plugins/decky-chrome"
+            echo "curl -L -o decky-chromium.zip https://github.com/binarygeek119/decky-chromium/releases/download/${TAG}/decky-chromium-${TAG}.zip"
+            echo "sudo rm -rf /home/deck/homebrew/plugins/decky-chromium"
+            echo "sudo unzip -o decky-chromium.zip -d /home/deck/homebrew/plugins/decky-chromium"
             echo "sudo systemctl restart plugin_loader.service"
             echo '```'
             echo ""
@@ -132,7 +132,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: decky-chrome-${{ github.ref_name }}.zip
+          files: decky-chromium-${{ github.ref_name }}.zip
           body_path: RELEASE_NOTES.md
           generate_release_notes: false
           draft: false
