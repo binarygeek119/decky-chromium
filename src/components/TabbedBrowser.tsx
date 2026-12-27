@@ -22,16 +22,17 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
     const [mountAnimationFinished, setMountAnimationFinished] = useState(false)
 
     const activateTab = async (id: string) => {
+        if (id === "__home__") {
+            tabManager.activeTabLoad("home");
+            return;
+        }
         if (id === "__speeddial__") {
-            try {
-                const res: any = await (window as any).DeckyPluginLoader?.callServerMethod?.("get_speed_dial_url");
-            } catch {}
-            // fallback: open via tabManager
             try {
                 const { backendService } = await import("../classes/BackendService");
                 const res: any = await backendService.getSpeedDialUrl();
                 const r = (res as any)?.result ?? res;
                 if (r?.url) tabManager.activeTabLoad(r.url);
+                else tabManager.activeTabLoad("file:///home/deck/.config/decky-chromium/speeddial.html");
             } catch {
                 tabManager.activeTabLoad("file:///home/deck/.config/decky-chromium/speeddial.html");
             }
@@ -115,7 +116,11 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
                     <Tabs
                         activeTab={activeTab}
                         onShowTab={activateTab}
-                        tabs={[...tabManager.tabHandlers.map(tabHandler => tabHandler.tab), { id: "__speeddial__", title: "SpeedDial", content: <div /> } as any]}
+                        tabs={[
+                          { id: "__home__", title: "Home", content: <div /> } as any,
+                          ...tabManager.tabHandlers.map(tabHandler => tabHandler.tab),
+                          { id: "__speeddial__", title: "SpeedDial", content: <div /> } as any
+                        ]}
                         autoFocusContents={true}
                     />
                 </BrowserMountAnimationContext.Provider>
