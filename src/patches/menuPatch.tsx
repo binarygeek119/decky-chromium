@@ -84,27 +84,35 @@ export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => b
           try {
             const isMenuItemElt = (e: any) => e?.props?.label && e?.props?.onFocus && e?.props?.route && e?.type?.toString;
             const menuItems = findInReactTree(ret2, (node: any) => Array.isArray(node) && node.some(isMenuItemElt)) as Array<any>;
-            if (!menuItems) return ret2;
+            if (!menuItems) {
+              console.log("[DeckyChromium] Menu patch: menu items not found");
+              return ret2;
+            }
             if (menuItems.some((m: any) => m?.key === "decky-chromium-browser")) return ret2;
 
             const itemIndexes = getMenuItemIndexes(menuItems);
-            const menuItem = menuItems.find(isMenuItemElt) as { props: MainMenuItemProps; type: FC<MainMenuItemProps> };
+            const menuItem = menuItems.find(isMenuItemElt) as { props: MainMenuItemProps; type: any };
             if (!menuItem) return ret2;
 
-            const newItem = (
-              <menuItem.type
-                key="decky-chromium-browser"
-                route="/library"
-                label="Chromium"
-                onFocus={menuItem.props.onFocus}
-                onActivate={opts.onClick}
-                icon={<FaChrome />}
-              />
-            );
+            const useIconAsProp = !!menuItem.props.icon;
+            const propsToAdd: any = {
+              key: "decky-chromium-browser",
+              route: "/library",
+              label: "Chromium",
+              onFocus: menuItem.props.onFocus,
+              onActivate: opts.onClick,
+              onClick: opts.onClick,
+            };
+            const iconEl = <FaChrome style={{ width: "1em", height: "1em" }} />;
+            if (useIconAsProp) propsToAdd.icon = iconEl;
+
+            const newItem = <menuItem.type {...propsToAdd}>{!useIconAsProp ? iconEl : null}</menuItem.type>;
 
             const pos = Math.max(1, Math.min(9, opts.getPosition() || 5));
             if (pos === 9) menuItems.splice(itemIndexes[itemIndexes.length - 1] + 1, 0, newItem);
-            else menuItems.splice(itemIndexes[pos - 1] ?? itemIndexes[itemIndexes.length - 1], 0, newItem);
+            else menuItems.splice(itemIndexes[pos - 1] ?? 0, 0, newItem);
+
+            console.log("[DeckyChromium] Menu patch: inserted item at pos", pos, "indexes", JSON.stringify(itemIndexes));
           } catch (e) {
             console.error("[DeckyChromium] menu patch error", e);
           }
