@@ -32,6 +32,145 @@ class Plugin:
         self.ws_server = WSServer()
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
 
+    def _config_dir(self):
+        d = os.path.join(os.path.expanduser("~"), ".config", "decky-chromium")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _speed_dial_file(self):
+        return os.path.join(self._config_dir(), "speeddial.json")
+
+    def _speed_dial_html_path(self):
+        return os.path.join(self._config_dir(), "speeddial.html")
+
+    def _load_speed_dial(self):
+        p = self._speed_dial_file()
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, list):
+                    return data
+            except Exception:
+                pass
+        return []
+
+    def _save_speed_dial(self, items):
+        p = self._speed_dial_file()
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=2)
+
+    def _write_speed_dial_html(self):
+        items = self._load_speed_dial()
+        import html as _html
+        from urllib.parse import urlparse
+        cards = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            url = str(item.get("url", "")).strip()
+            if not url:
+                continue
+            title = str(item.get("title") or url)
+            try:
+                host = urlparse(url).hostname or url
+            except Exception:
+                host = url
+            favicon = f"https://www.google.com/s2/favicons?domain={host}&sz=128"
+            cards.append(f"""
+            <a class=\"card\" href=\"{_html.escape(url)}\">
+              <img class=\"icon\" src=\"{_html.escape(favicon)}\" alt=\"\">
+              <div class=\"title\">{_html.escape(title)}</div>
+              <div class=\"url\">{_html.escape(url)}</div>
+            </a>""")
+        cards_html = "\n".join(cards) if cards else '<div class="empty">No saved pages yet.</div>'
+        doc = f"""<!doctype html>
+<html>
+<head>
+<meta charset=\"utf-8\" />
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />
+<title>Speed Dial</title>
+<style>
+  body {{ margin:0; font-family:sans-serif; background:#0e141b; color:#fff; }}
+  .header {{ padding:20px 24px; border-bottom:1px solid #2a2f36; position:sticky; top:0; background:#0e141b; z-index:2; }}
+  .header h1 {{ margin:0; font-size:28px; }}
+  .header .sub {{ opacity:.7; font-size:12px; margin-top:4px; }}
+  .wrap {{ padding:24px; padding-bottom:70px; }}
+  .grid {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:16px; }}
+  .card {{ display:flex; flex-direction:column; align-items:center; gap:10px; padding:18px; background:#1a1f26; border:1px solid #2f3640; border-radius:10px; text-decoration:none; color:#fff; min-height:150px; }}
+  .card:hover, .card:focus {{ outline:2px solid #4da3ff; background:#232a33; }}
+  .icon {{ width:64px; height:64px; border-radius:8px; background:#111; object-fit:contain; }}
+  .title {{ font-size:14px; text-align:center; word-break:break-word; }}
+  .url {{ font-size:11px; opacity:.6; text-align:center; word-break:break-word; }}
+  .empty {{ opacity:.7; font-size:16px; padding:24px; }}
+  .footer {{ position:fixed; left:0; right:0; bottom:0; padding:10px 24px; border-top:1px solid #2a2f36; background:#0e141b; font-size:12px; opacity:.85; display:flex; justify-content:space-between; }}
+</style>
+</head>
+<body>
+  <div class=\"header\">
+    <h1>Speed Dial</h1>
+    <div class=\"sub\">Saved pages</div>
+  </div>
+  <div class=\"wrap\">
+    <div class=\"grid\">
+      {cards_html}
+    </div>
+  </div>
+  <div class=\"footer\">
+    <div>L1 / R1: Scroll up/down</div>
+    <div>{len(items)} saved</div>
+  </div>
+  <script>
+    let raf=0;
+    function poll(){{
+      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+      for (const gp of pads) {{
+        if(!gp) continue;
+        if (gp.buttons?.[4]?.pressed) window.scrollBy({{top:-20, behavior:'auto'}});
+        if (gp.buttons?.[5]?.pressed) window.scrollBy({{top:20, behavior:'auto'}});
+      }}
+      raf = requestAnimationFrame(poll);
+    }}
+    raf = requestAnimationFrame(poll);
+    window.addEventListener('keydown', (e) => {{
+      if (e.key === 'PageUp') {{ e.preventDefault(); window.scrollBy({{top:-300, behavior:'smooth'}}); }}
+      if (e.key === 'PageDown') {{ e.preventDefault(); window.scrollBy({{top:300, behavior:'smooth'}}); }}
+    }});
+  </script>
+</body>
+</html>"""
+        path = self._speed_dial_html_path()
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(doc)
+        return path
+
+    async def get_speed_dial(self):
+        items = self._load_speed_dial()
+        return {"success": True, "items": items}
+
+    async def add_speed_dial(self, url, title=""):
+        url = (url or "").strip()
+        if not url:
+            return {"success": False, "error": "URL required"}
+        items = self._load_speed_dial()
+        if not any(isinstance(i, dict) and i.get("url") == url for i in items):
+            items.append({"url": url, "title": (title or url).strip()})
+            self._save_speed_dial(items)
+        self._write_speed_dial_html()
+        return {"success": True, "items": items}
+
+    async def remove_speed_dial(self, url):
+        url = (url or "").strip()
+        items = self._load_speed_dial()
+        items = [i for i in items if not (isinstance(i, dict) and i.get("url") == url)]
+        self._save_speed_dial(items)
+        self._write_speed_dial_html()
+        return {"success": True, "items": items}
+
+    async def get_speed_dial_url(self):
+        path = self._write_speed_dial_html()
+        return {"success": True, "url": Path(path).as_uri()}
+
     def _local_version(self):
         try:
             pkg_path = os.path.join(os.path.dirname(__file__), "package.json")
