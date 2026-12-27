@@ -25,9 +25,11 @@ const namedLogger = new Logger('Menu Patch');
 export const patchMenu = () => {
     const menuNode = findInReactTree(getReactTree(), (node) => node?.memoizedProps?.navID == 'MainNavMenuContainer')
     if (!menuNode || !menuNode.return?.type) {
+        console.log('[DeckyChromium] Failed to find main menu root node.')
         namedLogger.log('Failed to find main menu root node.')
         return () => { }
     }
+    console.log('[DeckyChromium] Menu root node found, patching...')
     const orig = menuNode.return.type
     let patchedInnerMenu: any
     let unpatched = false
@@ -36,6 +38,7 @@ export const patchMenu = () => {
         // Another plugin wrapped the menu after this one and still calls through, so stay as a pass-through
         if (unpatched) return ret
         if (!ret?.props?.children?.props?.children?.[0]?.type) {
+            console.log('[DeckyChromium] Main menu element not found at expected location')
             namedLogger.log('The main menu element could not be found at the expected location. Valve may have changed it.')
             return ret
         }
@@ -49,14 +52,17 @@ export const patchMenu = () => {
                 const menuItems = findInReactTree(ret, node => Array.isArray(node) && node.some(isMenuItemElt)) as Array<any>;
                 
                 if (!menuItems) {
+                    console.log('[DeckyChromium] Could not find menu items to patch')
                     namedLogger.log('Could not find menu items to patch.')
                     return ret
                 }
+                console.log('[DeckyChromium] Found menu items:', menuItems.length)
 
                 if (!hasMenuItem(menuItems, 'browser')) {
                     // Steam's own entries with a route (not running games) render with the component to copy
-                    const menuItem = menuItems.find((e: any) => isMenuItemElt(e) && isMenuEntry(e)) as { props: MainMenuItemProps, type: () => ReactElement } | undefined;
+                    const menuItem = (menuItems.find((e: any) => isMenuItemElt(e) && isMenuEntry(e)) || menuItems.find((e: any) => isMenuItemElt(e))) as { props: MainMenuItemProps, type: () => ReactElement } | undefined;
                     if (!menuItem) {
+                        console.log('[DeckyChromium] Could not find a menu item to copy')
                         namedLogger.log('Could not find a menu item to copy.')
                         return ret
                     }
@@ -72,6 +78,7 @@ export const patchMenu = () => {
                             MenuItemComponent={menuItem.type}
                         />
                     )
+                    console.log('[DeckyChromium] Browser menu item inserted')
                 }
                 const siblings = findInReactTree(ret, (node) => Array.isArray(node) && node.includes(menuItems)) as any[]
                 placePositionedMenuItems(menuItems, siblings)
