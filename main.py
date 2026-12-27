@@ -45,7 +45,42 @@ class Plugin:
     def _speed_dial_html_path(self):
         return os.path.join(self._config_dir(), "speeddial.html")
 
+    def _flatten_favorites(self, node, prefix=""):
+        items = []
+        if not isinstance(node, dict):
+            return items
+        for key, value in node.items():
+            if isinstance(value, str) and key.endswith("_P"):
+                name = key[:-2]
+                items.append({"title": name, "url": value})
+            elif isinstance(value, dict):
+                # folder
+                items.extend(self._flatten_favorites(value, prefix))
+        return items
+
     def _load_speed_dial(self):
+        # Pull from favorites
+        try:
+            favs = settingManagers.get('favorites')
+            if favs:
+                favs.read()
+                data = favs.settings if isinstance(favs.settings, dict) else {}
+                items = self._flatten_favorites(data)
+                # de-dupe by url
+                seen = set()
+                out = []
+                for it in items:
+                    u = it.get("url")
+                    if not u or u in seen:
+                        continue
+                    seen.add(u)
+                    out.append(it)
+                if out:
+                    return out
+        except Exception as e:
+            decky_plugin.logger.error(f"Failed to load favorites for speed dial: {e}")
+
+        # fallback to legacy speeddial.json
         p = self._speed_dial_file()
         if os.path.exists(p):
             try:
@@ -111,7 +146,7 @@ class Plugin:
 <body>
   <div class=\"header\">
     <h1>Speed Dial</h1>
-    <div class=\"sub\">Saved pages</div>
+    <div class=\"sub\">Favorites</div>
   </div>
   <div class=\"wrap\">
     <div class=\"grid\">
