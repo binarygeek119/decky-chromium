@@ -23,10 +23,19 @@ class Plugin:
         self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
         self.browser_process = None
 
+    def _venv_python(self) -> Path:
+        return Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "venv" / "bin" / "python"
+
+    def _browser_python(self) -> str:
+        vpy = self._venv_python()
+        if vpy.exists():
+            return str(vpy)
+        return shutil.which("python3") or shutil.which("python") or "/usr/bin/python3"
+
     async def check_dependencies(self) -> dict:
         """Check python/QtWebEngine availability."""
-        python = shutil.which("python3") or shutil.which("python") or "/usr/bin/python3"
-        checks = {"python": python}
+        python = self._browser_python()
+        checks = {"python": python, "venv": str(self._venv_python())}
         try:
             r = subprocess.run([python, "-c", "import PySide6; print(PySide6.__version__)"], capture_output=True, text=True, timeout=10)
             checks["pyside6"] = r.stdout.strip() if r.returncode == 0 else None
@@ -45,51 +54,42 @@ class Plugin:
         return {"success": True, **checks}
 
     async def install_dependencies(self) -> dict:
-        """Best-effort install of PySide6/QtWebEngine on SteamOS (Arch)."""
+        """Install PySide6 (QtWebEngine) into a plugin venv."""
         try:
-            # Check first
             status = await self.check_dependencies()
             if status.get("ok"):
                 return {"success": True, "already_installed": True, "status": status}
 
-            cmds = []
-            # SteamOS read-only handling
-            if shutil.which("steamos-readonly"):
-                cmds.append(["sudo", "steamos-readonly", "disable"])
-            # Ensure pacman keyring is initialized (common on SteamOS)
-            if shutil.which("pacman-key"):
-                cmds.append(["sudo", "pacman-key", "--init"])
-                cmds.append(["sudo", "pacman-key", "--populate", "archlinux", "steamos"])
-            # Try common package names
-            # SteamOS/Arch names can vary; try a few combinations
-            install_attempts = [
-                ["sudo", "pacman", "-S", "--noconfirm", "pyside6", "python-pyside6"],
-                ["sudo", "pacman", "-S", "--noconfirm", "python-pyside6", "qt6-webengine"],
-                ["sudo", "pacman", "-S", "--noconfirm", "pyside6"],
-            ]
+            venv_dir = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "venv"
+            venv_dir.parent.mkdir(parents=True, exist_ok=True)
+            vpy = venv_dir / "bin" / "python"
             output = []
-            for cmd in cmds:
+
+            if not vpy.exists():
+                cmd = [sys.executable if "python" in (sys.executable or "").lower() else (shutil.which("python3") or "python3"), "-m", "venv", str(venv_dir)]
                 decky.logger.info(f"Running: {' '.join(cmd)}")
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
-                output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1000:]})
-                # don't hard-fail on keyring/populate issues; continue
+                output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1500:]})
+                if r.returncode != 0:
+                    return {"success": False, "error": "Failed to create venv", "steps": output}
 
-            installed = False
-            for cmd in install_attempts:
-                decky.logger.info(f"Running: {' '.join(cmd)}")
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-                output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1000:]})
-                if r.returncode == 0:
-                    installed = True
-                    break
+            # Upgrade pip
+            cmd = [str(vpy), "-m", "pip", "install", "--upgrade", "pip"]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1000:]})
+
+            # Install PySide6 (includes QtWebEngine wheels on many platforms)
+            cmd = [str(vpy), "-m", "pip", "install", "PySide6"]
+            decky.logger.info(f"Running: {' '.join(cmd)}")
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+            output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-2000:]})
 
             status_after = await self.check_dependencies()
             return {
                 "success": bool(status_after.get("ok")),
                 "installed": bool(status_after.get("ok")),
-                "attempted": installed,
                 "status": status_after,
-                "steps": output[-6:],
+                "steps": output[-4:],
             }
         except Exception as e:
             decky.logger.exception(f"Dependency install failed: {e}")
@@ -124,7 +124,7 @@ class Plugin:
             profile = self.settings.getSetting("profile_path", str(DEFAULT_PROFILE))
             os.makedirs(profile, exist_ok=True)
 
-            python = shutil.which("python3") or shutil.which("python") or "/usr/bin/python3"
+            python = self._browser_python()
             cmd = [
                 python, str(BROWSER_SCRIPT),
                 "--url", url,
