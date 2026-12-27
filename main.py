@@ -116,6 +116,49 @@ class Plugin:
         # Best-effort: not tracked; return home as fallback
         return {"success": True, "url": self.settings.getSetting("home_url", "https://www.google.com")}
 
+    async def send_mouse_move(self, dx: float, dy: float) -> dict:
+        try:
+            if not self.chromium_tab:
+                return {"success": False, "error": "No tab"}
+            # Store cursor in memory
+            cur = getattr(self, "_cursor", {"x": 640, "y": 400})
+            cur["x"] = max(0, min(1280, cur["x"] + float(dx)))
+            cur["y"] = max(0, min(800, cur["y"] + float(dy)))
+            self._cursor = cur
+            await self.chromium_tab.open_websocket()
+            await self.chromium_tab._send_devtools_cmd({
+                "method": "Input.dispatchMouseEvent",
+                "params": {"type": "mouseMoved", "x": cur["x"], "y": cur["y"], "pointerType": "mouse"}
+            }, False)
+            await self.chromium_tab.close_websocket()
+            return {"success": True, "x": cur["x"], "y": cur["y"]}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    async def send_mouse_click(self, button: str = "left") -> dict:
+        try:
+            if not self.chromium_tab:
+                return {"success": False, "error": "No tab"}
+            cur = getattr(self, "_cursor", {"x": 640, "y": 400})
+            btn = "left" if button != "right" else "right"
+            await self.chromium_tab.open_websocket()
+            for t in ("mousePressed", "mouseReleased"):
+                await self.chromium_tab._send_devtools_cmd({
+                    "method": "Input.dispatchMouseEvent",
+                    "params": {
+                        "type": t,
+                        "x": cur["x"],
+                        "y": cur["y"],
+                        "button": btn,
+                        "clickCount": 1,
+                        "pointerType": "mouse"
+                    }
+                }, False)
+            await self.chromium_tab.close_websocket()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     # -------------------------
     # Widevine (Steam CEF)
     # -------------------------

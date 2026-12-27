@@ -15,6 +15,8 @@ const checkUpdate = callable<[], any>("check_update");
 const doUpdate = callable<[], any>("do_update");
 const openChromiumPage = callable<[url?: string], any>("open_chromium_page");
 const hideChromiumPage = callable<[], any>("hide_chromium_page");
+const sendMouseMove = callable<[dx: number, dy: number], any>("send_mouse_move");
+const sendMouseClick = callable<[button: string], any>("send_mouse_click");
 const navigateChromium = callable<[url: string], any>("navigate_chromium");
 const addSpeedDial = callable<[url: string, title: string], any>("add_speed_dial");
 const getSpeedDial = callable<[], any>("get_speed_dial");
@@ -151,7 +153,6 @@ const BrowserPage = () => {
 
     const checkRoute = () => {
       const p = window.location?.pathname || "";
-      // Only show browser view on the browser page, hide elsewhere
       if (p !== "/decky-chromium/browser") {
         hideChromiumPage().catch(() => {});
       } else {
@@ -161,10 +162,37 @@ const BrowserPage = () => {
     window.addEventListener("popstate", checkRoute);
     const t = setInterval(checkRoute, 500);
 
+    let raf = 0;
+    let lastL2 = false;
+    let lastR2 = false;
+    const poll = () => {
+      const pads = (navigator.getGamepads ? navigator.getGamepads() : []) as any[];
+      for (const gp of pads) {
+        if (!gp) continue;
+        // Right stick axes (common: 2,3)
+        const axX = gp.axes?.[2] ?? 0;
+        const axY = gp.axes?.[3] ?? 0;
+        const dead = 0.2;
+        const dx = Math.abs(axX) > dead ? axX * 18 : 0;
+        const dy = Math.abs(axY) > dead ? axY * 18 : 0;
+        if (dx !== 0 || dy !== 0) sendMouseMove(dx, dy).catch(() => {});
+
+        // L2 = left click (button 6), R2 = right click (button 7)
+        const l2 = !!gp.buttons?.[6]?.pressed;
+        const r2 = !!gp.buttons?.[7]?.pressed;
+        if (l2 && !lastL2) sendMouseClick("left").catch(() => {});
+        if (r2 && !lastR2) sendMouseClick("right").catch(() => {});
+        lastL2 = l2; lastR2 = r2;
+      }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+
     return () => {
       cancelled = true;
       window.removeEventListener("popstate", checkRoute);
       clearInterval(t);
+      cancelAnimationFrame(raf);
       hideChromiumPage().catch(console.error);
     };
   }, []);
