@@ -6,6 +6,9 @@ import { patchMenu } from "./patches/menuPatch";
 
 const getHomeUrl = callable<[], any>("get_home_url");
 const setHomeUrl = callable<[url: string], any>("set_home_url");
+const widevineStatus = callable<[], any>("widevine_status");
+const installWidevine = callable<[], any>("install_widevine");
+const uninstallWidevine = callable<[], any>("uninstall_widevine");
 const getSettings = callable<[], any>("get_settings");
 const setMenuSettings = callable<[menu_position: number, show_menu_entry: boolean], any>("set_menu_settings");
 const checkUpdate = callable<[], any>("check_update");
@@ -28,6 +31,17 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
   const [menuPos, setMenuPos] = useState(menuPosition);
   const [menuEnabled, setMenuEnabled] = useState(showMenuEntry);
   const [updateInfo, setUpdateInfo] = useState<any>(null);
+  const [widevineInstalled, setWidevineInstalled] = useState(false);
+  const [widevinePath, setWidevinePath] = useState("");
+
+  const refreshWidevine = async () => {
+    try {
+      const r:any = await widevineStatus();
+      const p = r?.result ?? r;
+      if (p?.installed !== undefined) setWidevineInstalled(!!p.installed);
+      if (p?.path) setWidevinePath(p.path);
+    } catch {}
+  };
 
   useEffect(() => {
     (async () => {
@@ -42,6 +56,7 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
         if (typeof gp?.menu_position === "number") setMenuPos(gp.menu_position);
         if (typeof gp?.show_menu_entry === "boolean") setMenuEnabled(gp.show_menu_entry);
       } catch {}
+      await refreshWidevine();
     })();
   }, []);
 
@@ -70,6 +85,30 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
       else if (p?.update_available) setMessage(`Update available: ${p.current} → ${p.latest}`);
       else setMessage(`Up to date (v${p?.current || "?"})`);
     } catch (e:any) { setMessage(`Update check failed: ${String(e)}`); }
+    setBusy(false);
+  };
+
+  const onInstallWidevine = async () => {
+    setBusy(true); setMessage("Installing Widevine for Steam CEF...");
+    try {
+      const r:any = await installWidevine();
+      const p = r?.result ?? r;
+      if (p?.success) setMessage("Widevine installed. Restart Steam for it to take effect.");
+      else setMessage(`Widevine install failed: ${p?.error || "unknown error"}`);
+      await refreshWidevine();
+    } catch (e:any) { setMessage(`Widevine install failed: ${String(e)}`); }
+    setBusy(false);
+  };
+
+  const onUninstallWidevine = async () => {
+    setBusy(true);
+    try {
+      const r:any = await uninstallWidevine();
+      const p = r?.result ?? r;
+      if (p?.success) setMessage("Widevine removed. Restart Steam for changes to take effect.");
+      else setMessage(`Remove failed: ${p?.error || "unknown error"}`);
+      await refreshWidevine();
+    } catch (e:any) { setMessage(`Remove failed: ${String(e)}`); }
     setBusy(false);
   };
 
@@ -146,6 +185,23 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
       {updateInfo?.success && updateInfo?.update_available && (
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={onDoUpdate} disabled={busy}>Update Plugin</ButtonItem>
+        </PanelSectionRow>
+      )}
+
+      <PanelSectionRow>
+        <div style={{ fontSize: "12px", lineHeight: "1.4" }}>
+          <div>Widevine (Steam CEF): <b>{widevineInstalled ? "Installed" : "Not installed"}</b></div>
+          {widevinePath ? <div style={{ opacity: 0.7, wordBreak: "break-all" }}>{widevinePath}</div> : null}
+        </div>
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={onInstallWidevine} disabled={busy}>
+          {widevineInstalled ? "Reinstall Widevine" : "Install Widevine"}
+        </ButtonItem>
+      </PanelSectionRow>
+      {widevineInstalled && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={onUninstallWidevine} disabled={busy}>Remove Widevine</ButtonItem>
         </PanelSectionRow>
       )}
     </PanelSection>

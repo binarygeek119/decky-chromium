@@ -87,6 +87,113 @@ class Plugin:
             return {"success": False, "error": str(e)}
 
     # -------------------------
+    # Widevine (Steam CEF)
+    # -------------------------
+    def _steam_widevine_dir(self) -> Path:
+        return Path(os.path.expanduser("~/.local/share/Steam/config/widevine"))
+
+    def _widevine_installed(self) -> bool:
+        d = self._steam_widevine_dir()
+        return any(d.rglob("libwidevinecdm*.so")) or any(d.rglob("manifest.json"))
+
+    async def widevine_status(self) -> dict:
+        d = self._steam_widevine_dir()
+        return {"success": True, "installed": self._widevine_installed(), "path": str(d)}
+
+    async def install_widevine(self) -> dict:
+        """Install Widevine CDM for Steam CEF by extracting from Chrome deb."""
+        try:
+            target = self._steam_widevine_dir()
+            target.mkdir(parents=True, exist_ok=True)
+
+            url = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+            deb_path = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "chrome.deb"
+            extract_dir = Path(decky.DECKY_PLUGIN_RUNTIME_DIR) / "chrome_extract"
+            if extract_dir.exists():
+                shutil.rmtree(extract_dir)
+            extract_dir.mkdir(parents=True, exist_ok=True)
+
+            decky.logger.info(f"Downloading Chrome package for Widevine from {url}")
+            req = urllib.request.Request(url, headers={"User-Agent": "decky-chrome"})
+            import ssl
+            data = None
+            try:
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    data = resp.read()
+            except Exception as e:
+                decky.logger.warning(f"Widevine download SSL/default failed, retrying with fallback: {e}")
+                ctx = ssl.create_default_context()
+                try:
+                    import certifi
+                    ctx = ssl.create_default_context(cafile=certifi.where())
+                except Exception:
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                with urllib.request.urlopen(req, timeout=180, context=ctx) as resp:
+                    data = resp.read()
+            deb_path.write_bytes(data)
+
+            def extract_ar(ar_path: Path, out_dir: Path):
+                b = ar_path.read_bytes()
+                if not b.startswith(b"!<arch>\n"):
+                    raise RuntimeError("Not an ar archive")
+                pos = 8
+                while pos + 60 <= len(b):
+                    header = b[pos:pos+60]
+                    name = header[0:16].decode("utf-8", errors="ignore").strip()
+                    size = int(header[48:58].decode("utf-8", errors="ignore").strip() or "0")
+                    pos += 60
+                    payload = b[pos:pos+size]
+                    if name.startswith("data.tar"):
+                        (out_dir / name).write_bytes(payload)
+                    pos += size
+                    if pos % 2 == 1:
+                        pos += 1
+
+            extract_ar(deb_path, extract_dir)
+            data_tar = next(extract_dir.glob("data.tar*"), None)
+            if not data_tar:
+                return {"success": False, "error": "data.tar not found in Chrome package"}
+
+            mode = "r:xz" if data_tar.name.endswith(".xz") else "r:gz" if data_tar.name.endswith(".gz") else "r:*"
+            with tarfile.open(data_tar, mode) as tf:
+                for m in tf.getmembers():
+                    if "WidevineCdm" in m.name and m.isfile():
+                        tf.extract(m, extract_dir)
+
+            copied = []
+            for root, dirs, files in os.walk(extract_dir):
+                for name in files:
+                    if name in ("libwidevinecdm.so", "manifest.json", "LICENSE", "LICENSE.txt") or name.startswith("libwidevinecdm"):
+                        src = Path(root) / name
+                        dst = target / name
+                        shutil.copy2(src, dst)
+                        copied.append(name)
+
+            try:
+                deb_path.unlink()
+            except Exception:
+                pass
+
+            if not copied:
+                return {"success": False, "error": "Widevine files not found in Chrome package", "path": str(target)}
+
+            decky.logger.info(f"Widevine installed to {target}: {copied}")
+            return {"success": True, "installed": True, "path": str(target), "files": copied, "note": "Restart Steam for Widevine to take effect."}
+        except Exception as e:
+            decky.logger.exception(f"Widevine install failed: {e}")
+            return {"success": False, "error": str(e)}
+
+    async def uninstall_widevine(self) -> dict:
+        try:
+            d = self._steam_widevine_dir()
+            if d.exists():
+                shutil.rmtree(d)
+            return {"success": True, "installed": False}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    # -------------------------
     # Settings
     # -------------------------
     async def set_home_url(self, url: str) -> dict:
