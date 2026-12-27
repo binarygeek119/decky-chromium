@@ -1,8 +1,8 @@
-import { definePlugin, ServerAPI, staticClasses, Router, findModuleChild } from "decky-frontend-lib";
+import { definePlugin, routerHook } from "@decky/api";
+import { Router, findModuleChild } from "decky-frontend-lib";
 import { FaChrome } from "react-icons/fa";
 import { useEffect, useState, VFC } from "react";
 import { routePath } from "./init";
-import { patchMenu } from "./menuPatch";
 
 const BrowserContainer: VFC<any> = findModuleChild((mod: any) => {
   if (typeof mod !== "object") return undefined;
@@ -55,21 +55,15 @@ const ChromiumBrowser: VFC = () => {
 
 
 
-export default definePlugin((serverApi: ServerAPI) => {
-  try {
-    (serverApi as any).routerHook.addRoute(routePath, () => <ChromiumBrowser />, { exact: true });
-  } catch (e) {
-    console.error("[DeckyChromium] route add failed", e);
-  }
-  let unpatch = () => {};
-  try { unpatch = patchMenu(); } catch (e) { console.error("[DeckyChromium] menu patch failed", e); }
+export default definePlugin(() => {
+  routerHook.addRoute(routePath, ChromiumBrowser, { exact: true });
   return {
-    title: <div className={staticClasses.Title}>Decky Chromium</div>,
+    name: "Decky Chromium",
+    title: <div>Decky Chromium</div>,
     content: <div style={{ padding: "8px" }}>Open Chromium from the side menu.</div>,
     icon: <FaChrome />,
     onDismount() {
-      try { (serverApi as any).routerHook.removeRoute(routePath); } catch {}
-      try { unpatch(); } catch {}
+      routerHook.removeRoute(routePath);
     },
   };
 });
