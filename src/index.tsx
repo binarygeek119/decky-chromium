@@ -1,17 +1,6 @@
-import { definePlugin, staticClasses, PanelSection, PanelSectionRow, ButtonItem, TextField } from "decky-frontend-lib";
-import { useState, useEffect } from "react";
+import { definePlugin, ServerAPI, staticClasses, PanelSection, PanelSectionRow, ButtonItem, TextField, Router } from "decky-frontend-lib";
+import { useState, useEffect, VFC } from "react";
 import { FaChrome } from "react-icons/fa";
-
-// API calls to Python backend
-const callBackend = async (method: string, args: any = {}) => {
-  try {
-    const result = await (window as any).decky.callPluginMethod(method, args);
-    return result;
-  } catch (e) {
-    console.error(`[DeckyChrome] Backend call failed: ${method}`, e);
-    return { success: false, error: String(e) };
-  }
-};
 
 interface Tab {
   id: string;
@@ -19,11 +8,21 @@ interface Tab {
   title: string;
 }
 
-function ChromePanel() {
+const ChromePanel: VFC<{serverApi: ServerAPI}> = ({serverApi}) => {
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState("https://www.google.com");
   const [isLoading, setIsLoading] = useState(false);
+
+  const callBackend = async (method: string, args: any = {}) => {
+    try {
+      const result = await serverApi.callPluginMethod(method, args);
+      return result;
+    } catch (e) {
+      console.error(`[DeckyChrome] Backend call failed: ${method}`, e);
+      return { success: false, error: String(e) };
+    }
+  };
 
   // Load tabs on mount
   useEffect(() => {
@@ -36,10 +35,10 @@ function ChromePanel() {
 
   const loadTabs = async () => {
     const result = await callBackend('get_tabs');
-    if (result.success && result.tabs) {
-      setTabs(result.tabs);
-      if (result.tabs.length > 0 && !activeTabId) {
-        setActiveTabId(result.tabs[0].id);
+    if (result.success && result.result && result.result.tabs) {
+      setTabs(result.result.tabs);
+      if (result.result.tabs.length > 0 && !activeTabId) {
+        setActiveTabId(result.result.tabs[0].id);
       }
     }
   };
@@ -47,8 +46,8 @@ function ChromePanel() {
   const handleCreateTab = async () => {
     setIsLoading(true);
     const result = await callBackend('create_tab', { url: urlInput });
-    if (result.success) {
-      setActiveTabId(result.tab_id);
+    if (result.success && result.result && result.result.tab_id) {
+      setActiveTabId(result.result.tab_id);
       await loadTabs();
     }
     setIsLoading(false);
@@ -244,18 +243,49 @@ function ChromePanel() {
       )}
     </PanelSection>
   );
-}
+};
 
-export default definePlugin(() => {
-  console.log("Decky Chrome plugin initializing (WebSocket-based CEF integration)");
+// Browser view component for the sidebar
+const BrowserView: VFC = () => {
+  return (
+    <div style={{ 
+      width: "100%", 
+      height: "100%", 
+      display: "flex", 
+      alignItems: "center", 
+      justifyContent: "center",
+      background: "#1a1a1a",
+      color: "#fff"
+    }}>
+      <div style={{ textAlign: "center" }}>
+        <h2>Decky Chrome Browser</h2>
+        <p>Browser content will appear here</p>
+        <p style={{ fontSize: "12px", color: "#999", marginTop: "20px" }}>
+          Note: Full browser view integration requires additional Steam UI patching
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default definePlugin((serverApi: ServerAPI) => {
+  console.log("Decky Chrome plugin initializing");
+
+  // Add route for browser view in sidebar
+  const routePath = "/decky-chrome";
+  
+  // Register the route with Steam's router
+  Router.WindowStore?.GamepadUIMainWindowInstance?.BrowserWindow?.addRoute(routePath, () => <BrowserView />);
 
   return {
     name: "Decky Chrome",
-    titleView: <>"Decky Chrome"</>,
-    content: <ChromePanel />,
+    titleView: <div className={staticClasses.Title}>Decky Chrome</div>,
+    content: <ChromePanel serverApi={serverApi} />,
     icon: <FaChrome />,
     onDismount() {
       console.log("Decky Chrome unloading");
+      // Remove route when plugin unloads
+      Router.WindowStore?.GamepadUIMainWindowInstance?.BrowserWindow?.removeRoute(routePath);
     },
   };
 });
