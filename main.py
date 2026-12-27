@@ -114,7 +114,7 @@ WantedBy=multi-user.target
         decky_plugin.logger.info("Starting Plugin")
         self.load_client_script(self)
         try:
-            await asyncio.to_thread(self._ensure_speeddial_service)
+            Plugin._ensure_speeddial_service(self)
         except Exception as e:
             decky_plugin.logger.error(f"SpeedDial service setup failed: {e}")
         self.ws_server = WSServer()
