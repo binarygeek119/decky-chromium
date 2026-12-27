@@ -391,4 +391,46 @@
             }
         } catch {}
     }, true);
+
+    // Right stick mouse + L2/R2 click
+    let cursorX = Math.floor(window.innerWidth / 2);
+    let cursorY = Math.floor(window.innerHeight / 2);
+    let lastL2 = false;
+    let lastR2 = false;
+    const cursor = document.createElement('div');
+    cursor.style.cssText = 'position:fixed;width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,0.9);border:2px solid rgba(0,0,0,0.8);z-index:2147483647;pointer-events:none;transform:translate(-50%,-50%);left:'+cursorX+'px;top:'+cursorY+'px;';
+    document.documentElement.appendChild(cursor);
+
+    function dispatchMouse(type, button=0) {
+        const target = document.elementFromPoint(cursorX, cursorY) || document.body;
+        target.dispatchEvent(new MouseEvent(type, {bubbles:true,cancelable:true,clientX:cursorX,clientY:cursorY,button,buttons: button===0?1:2,view:window}));
+    }
+
+    function pollGamepad(){
+        const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+        for (const gp of pads) {
+            if (!gp) continue;
+            const axX = gp.axes?.[2] ?? 0;
+            const axY = gp.axes?.[3] ?? 0;
+            const dead = 0.2;
+            const dx = Math.abs(axX) > dead ? axX * 18 : 0;
+            const dy = Math.abs(axY) > dead ? axY * 18 : 0;
+            if (dx || dy) {
+                cursorX = Math.max(0, Math.min(window.innerWidth, cursorX + dx));
+                cursorY = Math.max(0, Math.min(window.innerHeight, cursorY + dy));
+                cursor.style.left = cursorX + 'px';
+                cursor.style.top = cursorY + 'px';
+                dispatchMouse('mousemove', 0);
+            }
+            const l2 = !!gp.buttons?.[6]?.pressed; // left click
+            const r2 = !!gp.buttons?.[7]?.pressed; // right click
+            if (l2 && !lastL2) { dispatchMouse('mousedown', 0); }
+            if (!l2 && lastL2) { dispatchMouse('mouseup', 0); dispatchMouse('click', 0); }
+            if (r2 && !lastR2) { dispatchMouse('mousedown', 2); dispatchMouse('contextmenu', 2); }
+            if (!r2 && lastR2) { dispatchMouse('mouseup', 2); }
+            lastL2 = l2; lastR2 = r2;
+        }
+        requestAnimationFrame(pollGamepad);
+    }
+    requestAnimationFrame(pollGamepad);
 })(port, id, key)
