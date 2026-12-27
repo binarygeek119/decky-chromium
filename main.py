@@ -60,14 +60,67 @@ class Plugin:
             except Exception:
                 pass
 
+    def _ensure_speeddial_service(self):
+        import subprocess, sys
+        server_py = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial", "server.py")
+        service_name = "decky-chromium-speeddial.service"
+        service_path = f"/etc/systemd/system/{service_name}"
+        service = f'''[Unit]
+Description=Decky Chromium SpeedDial web server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 {server_py}
+WorkingDirectory={os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial")}
+Restart=on-failure
+RestartSec=2
+User=root
+
+[Install]
+WantedBy=multi-user.target
+'''
+        try:
+            if not os.path.exists(server_py):
+                decky_plugin.logger.error(f"SpeedDial server missing: {server_py}")
+                return
+            needs_reload = False
+            if not os.path.exists(service_path):
+                with open(service_path, "w", encoding="utf-8") as f:
+                    f.write(service)
+                needs_reload = True
+                decky_plugin.logger.info(f"Installed {service_name}")
+            else:
+                try:
+                    existing = open(service_path, "r", encoding="utf-8").read()
+                except Exception:
+                    existing = ""
+                if existing != service:
+                    with open(service_path, "w", encoding="utf-8") as f:
+                        f.write(service)
+                    needs_reload = True
+                    decky_plugin.logger.info(f"Updated {service_name}")
+            if needs_reload:
+                subprocess.run(["systemctl", "daemon-reload"], check=False)
+                subprocess.run(["systemctl", "enable", service_name], check=False)
+            r = subprocess.run(["systemctl", "is-active", service_name], capture_output=True, text=True)
+            if (r.stdout or "").strip() != "active":
+                subprocess.run(["systemctl", "start", service_name], check=False)
+                decky_plugin.logger.info(f"Started {service_name}")
+        except Exception as e:
+            decky_plugin.logger.error(f"Failed to ensure SpeedDial service: {e}")
+
     async def _main(self):
         decky_plugin.logger.info("Starting Plugin")
         self.load_client_script(self)
+        try:
+            await asyncio.to_thread(self._ensure_speeddial_service)
+        except Exception as e:
+            decky_plugin.logger.error(f"SpeedDial service setup failed: {e}")
         self.ws_server = WSServer()
         self.ws_server.plugin = self
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
         # SpeedDial is served by systemd (decky-chromium-speeddial.service).
-        # Do not spawn a second server.py from the plugin to avoid duplicate processes.
 
     def _config_dir(self):
         d = os.path.join(os.path.expanduser("~"), ".config", "decky-chromium")
