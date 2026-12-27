@@ -53,6 +53,7 @@ jobs:
           name: decky-chrome
           path: |
             dist/
+            browser/
             package.json
             plugin.json
             main.py
