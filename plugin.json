@@ -1,0 +1,11 @@
+{
+  "name": "Decky Chrome",
+  "author": "binarygeek119",
+  "flags": ["debug", "_root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["browser", "chrome", "google-chrome"],
+    "description": "Embedded Google Chrome browser for Steam Deck",
+    "image": "https://opengraph.githubassets.com/1/SteamDeckHomebrew/PluginLoader"
+  }
+}
