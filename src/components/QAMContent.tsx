@@ -246,9 +246,6 @@ export const QAMContent: VFC = ({ }) => {
                 <SocialButton icon={<SiGithub />} url='https://github.com/binarygeek119/decky-chromium' minHeight='40px'>
                     Plugin GitHub
                 </SocialButton>
-                <SocialButton icon={<SiKofi />} url='https://ko-fi.com/jessebofill' minHeight='40px'>
-                    Kofi
-                </SocialButton>
             </PanelSection>
         </>
     );
