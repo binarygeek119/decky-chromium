@@ -45,14 +45,14 @@ class Plugin:
         return {"success": True, **checks}
 
     async def _main(self):
-        decky.logger.info("Decky Chrome (QtWebEngine) plugin loaded")
+        decky.logger.info("Decky Chromium (QtWebEngine) plugin loaded")
 
     async def _unload(self):
-        decky.logger.info("Decky Chrome unloading")
+        decky.logger.info("Decky Chromium unloading")
         await self.stop_browser()
 
     async def _uninstall(self):
-        decky.logger.info("Decky Chrome uninstalling")
+        decky.logger.info("Decky Chromium uninstalling")
         await self.stop_browser()
 
     # -------------------------

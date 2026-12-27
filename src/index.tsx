@@ -129,7 +129,7 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
   };
 
   return (
-    <PanelSection title="Decky Chrome (Chromium)">
+    <PanelSection title="Decky Chromium">
       <PanelSectionRow>
         <TextField
           label="URL / Home"
@@ -238,8 +238,8 @@ export default definePlugin(() => {
   const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
 
   return {
-    name: "Decky Chrome",
-    titleView: <div className={staticClasses.Title}>Decky Chrome</div>,
+    name: "Decky Chromium",
+    titleView: <div className={staticClasses.Title}>Decky Chromium</div>,
     content: <ChromePanel menuPosition={menuPosition} showMenuEntry={showMenuEntry} onMenuSettingsChange={onMenuSettingsChange} />,
     icon: <FaChrome />,
     onDismount() {

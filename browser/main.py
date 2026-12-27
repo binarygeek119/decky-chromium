@@ -43,7 +43,7 @@ class BrowserTab(QWebEngineView):
 class BrowserWindow(QMainWindow):
     def __init__(self, url="https://www.google.com", profile_path=None, fullscreen=True):
         super().__init__()
-        self.setWindowTitle("Decky Chrome")
+        self.setWindowTitle("Decky Chromium")
         self.resize(1280, 800)
         
         # Set up persistent profile for cookies/storage/widevine
@@ -221,7 +221,7 @@ class BrowserWindow(QMainWindow):
     
     def _update_title(self, browser):
         if browser == self._current_browser():
-            self.setWindowTitle(f"Decky Chrome - {browser.title()}")
+            self.setWindowTitle(f"Decky Chromium - {browser.title()}")
     
     def _update_tab_title(self, title, browser):
         index = self.tabs.indexOf(browser)
@@ -241,7 +241,7 @@ def main():
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--enable-widevine-cdm --no-sandbox")
     
     app = QApplication(sys.argv)
-    app.setApplicationName("Decky Chrome")
+    app.setApplicationName("Decky Chromium")
     
     window = BrowserWindow(
         url=args.url,
