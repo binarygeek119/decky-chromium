@@ -1,11 +1,16 @@
 import asyncio
 import json
 import os
-from typing import Dict, Set, Optional
+import sys
+from typing import Dict, Optional
+
+# Add py_modules to path for websockets
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'py_modules'))
+
 import decky
 from settings import SettingsManager
 
-# Try to import websockets, but make it optional
+# Try to import websockets
 try:
     import websockets
     WEBSOCKETS_AVAILABLE = True
@@ -14,30 +19,61 @@ except ImportError:
     decky.logger.warning("websockets module not available - CDP communication disabled")
 
 class ChromeDevToolsProtocol:
-    """Manages CDP connections to browser tabs"""
+    """Manages CDP connections to Steam's CEF browser instances"""
     
     def __init__(self):
         self.tabs: Dict[str, dict] = {}
-        self.websocket_connections: Dict[str, any] = {}
+        self.target_ids: Dict[str, str] = {}  # Maps our tab IDs to CDP target IDs
+        self.ws_connections: Dict[str, any] = {}
         self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
+        self.cef_port = 8080  # Steam's CEF debugging port
+    
+    async def _get_cdp_targets(self) -> list:
+        """Get list of available CDP targets from Steam's CEF"""
+        try:
+            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
+                await ws.send(json.dumps({"id": 1, "method": "Target.getTargets"}))
+                response = await ws.recv()
+                data = json.loads(response)
+                return data.get("result", {}).get("targetInfos", [])
+        except Exception as e:
+            decky.logger.error(f"Failed to get CDP targets: {e}")
+            return []
     
     async def create_tab(self, url: str = "https://www.google.com") -> Optional[str]:
-        """Create a new browser tab and return its ID"""
+        """Create a new browser tab via CDP"""
         try:
-            # Use Steam's internal API to create a browser tab
-            # This requires calling into Steam's browser process
-            tab_id = f"chrome-tab-{len(self.tabs) + 1}"
-            
-            # Store tab info
-            self.tabs[tab_id] = {
-                "id": tab_id,
-                "url": url,
-                "title": "New Tab",
-                "ws_url": None  # Will be set when CDP connects
-            }
-            
-            decky.logger.info(f"Created new Chrome tab: {tab_id} with URL: {url}")
-            return tab_id
+            # Connect to Steam's CEF debugging port
+            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
+                # Create a new target (browser tab)
+                create_cmd = {
+                    "id": 1,
+                    "method": "Target.createTarget",
+                    "params": {"url": url}
+                }
+                await ws.send(json.dumps(create_cmd))
+                response = await ws.recv()
+                data = json.loads(response)
+                
+                if "result" in data and "targetId" in data["result"]:
+                    target_id = data["result"]["targetId"]
+                    tab_id = f"chrome-tab-{len(self.tabs) + 1}"
+                    
+                    # Store tab info
+                    self.tabs[tab_id] = {
+                        "id": tab_id,
+                        "target_id": target_id,
+                        "url": url,
+                        "title": "New Tab",
+                        "ws_url": None
+                    }
+                    self.target_ids[tab_id] = target_id
+                    
+                    decky.logger.info(f"Created new Chrome tab: {tab_id} (target: {target_id}) with URL: {url}")
+                    return tab_id
+                else:
+                    decky.logger.error(f"Failed to create target: {data}")
+                    return None
         except Exception as e:
             decky.logger.error(f"Failed to create tab: {e}")
             return None
@@ -49,20 +85,23 @@ class ChromeDevToolsProtocol:
             return False
         
         try:
-            self.tabs[tab_id]["url"] = url
+            target_id = self.target_ids[tab_id]
             
-            # Send CDP command to navigate
-            if tab_id in self.websocket_connections:
-                ws = self.websocket_connections[tab_id]
-                if ws:
-                    await ws.send(json.dumps({
-                        "id": 1,
-                        "method": "Page.navigate",
-                        "params": {"url": url}
-                    }))
+            # Connect to the specific target
+            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
             
-            decky.logger.info(f"Navigated tab {tab_id} to {url}")
-            return True
+            async with websockets.connect(target_ws_url) as ws:
+                navigate_cmd = {
+                    "id": 1,
+                    "method": "Page.navigate",
+                    "params": {"url": url}
+                }
+                await ws.send(json.dumps(navigate_cmd))
+                response = await ws.recv()
+                
+                self.tabs[tab_id]["url"] = url
+                decky.logger.info(f"Navigated tab {tab_id} to {url}")
+                return True
         except Exception as e:
             decky.logger.error(f"Failed to navigate: {e}")
             return False
@@ -73,14 +112,13 @@ class ChromeDevToolsProtocol:
             return False
         
         try:
-            if tab_id in self.websocket_connections:
-                ws = self.websocket_connections[tab_id]
-                if ws:
-                    await ws.send(json.dumps({
-                        "id": 1,
-                        "method": "Page.navigate",
-                        "params": {"url": "javascript:history.back()"}
-                    }))
+            target_id = self.target_ids[tab_id]
+            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            
+            async with websockets.connect(target_ws_url) as ws:
+                cmd = {"id": 1, "method": "Page.navigate", "params": {"url": "javascript:history.back()"}}
+                await ws.send(json.dumps(cmd))
+                await ws.recv()
             return True
         except Exception as e:
             decky.logger.error(f"Failed to go back: {e}")
@@ -92,14 +130,13 @@ class ChromeDevToolsProtocol:
             return False
         
         try:
-            if tab_id in self.websocket_connections:
-                ws = self.websocket_connections[tab_id]
-                if ws:
-                    await ws.send(json.dumps({
-                        "id": 1,
-                        "method": "Page.navigate",
-                        "params": {"url": "javascript:history.forward()"}
-                    }))
+            target_id = self.target_ids[tab_id]
+            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            
+            async with websockets.connect(target_ws_url) as ws:
+                cmd = {"id": 1, "method": "Page.navigate", "params": {"url": "javascript:history.forward()"}}
+                await ws.send(json.dumps(cmd))
+                await ws.recv()
             return True
         except Exception as e:
             decky.logger.error(f"Failed to go forward: {e}")
@@ -111,33 +148,41 @@ class ChromeDevToolsProtocol:
             return False
         
         try:
-            if tab_id in self.websocket_connections:
-                ws = self.websocket_connections[tab_id]
-                if ws:
-                    await ws.send(json.dumps({
-                        "id": 1,
-                        "method": "Page.reload"
-                    }))
+            target_id = self.target_ids[tab_id]
+            target_ws_url = f"ws://localhost:{self.cef_port}/devtools/page/{target_id}"
+            
+            async with websockets.connect(target_ws_url) as ws:
+                cmd = {"id": 1, "method": "Page.reload"}
+                await ws.send(json.dumps(cmd))
+                await ws.recv()
             return True
         except Exception as e:
             decky.logger.error(f"Failed to reload: {e}")
             return False
     
     async def close_tab(self, tab_id: str) -> bool:
-        """Close a browser tab"""
+        """Close a browser tab via CDP"""
         if tab_id not in self.tabs:
             return False
         
         try:
-            # Close WebSocket connection
-            if tab_id in self.websocket_connections:
-                ws = self.websocket_connections[tab_id]
-                if ws:
-                    await ws.close()
-                del self.websocket_connections[tab_id]
+            target_id = self.target_ids[tab_id]
             
-            # Remove tab from registry
+            # Close the target via CDP
+            async with websockets.connect(f"ws://localhost:{self.cef_port}/json/version") as ws:
+                cmd = {
+                    "id": 1,
+                    "method": "Target.closeTarget",
+                    "params": {"targetId": target_id}
+                }
+                await ws.send(json.dumps(cmd))
+                await ws.recv()
+            
+            # Clean up our tracking
             del self.tabs[tab_id]
+            del self.target_ids[tab_id]
+            if tab_id in self.ws_connections:
+                del self.ws_connections[tab_id]
             
             decky.logger.info(f"Closed tab {tab_id}")
             return True
@@ -151,8 +196,10 @@ class ChromeDevToolsProtocol:
     
     async def get_active_tab(self) -> Optional[dict]:
         """Get the currently active tab"""
-        # For now, return the first tab
-        if self.tabs:
+        active_id = await self.settings.get("active_tab")
+        if active_id and active_id in self.tabs:
+            return self.tabs[active_id]
+        elif self.tabs:
             return list(self.tabs.values())[0]
         return None
     
@@ -160,66 +207,31 @@ class ChromeDevToolsProtocol:
         """Set the active tab"""
         if tab_id not in self.tabs:
             return False
-        # Store active tab ID in settings
-        self.settings.setSetting("active_tab", tab_id)
+        await self.settings.set("active_tab", tab_id)
         return True
 
 class Plugin:
     def __init__(self):
         self.cdp = ChromeDevToolsProtocol()
-        self.ws_server = None
         self.settings = SettingsManager(name="settings", settings_directory=decky.DECKY_PLUGIN_SETTINGS_DIR)
     
     async def _main(self):
         """Called when plugin is loaded"""
         decky.logger.info("Decky Chrome plugin starting...")
         
-        # Start WebSocket server for CDP communication
-        if WEBSOCKETS_AVAILABLE:
-            try:
-                self.ws_server = await websockets.serve(
-                    self.handle_websocket,
-                    "localhost",
-                    8080
-                )
-                decky.logger.info("WebSocket server started on port 8080")
-            except Exception as e:
-                decky.logger.error(f"Failed to start WebSocket server: {e}")
-        else:
-            decky.logger.warning("WebSocket server not started - websockets module not available")
+        if not WEBSOCKETS_AVAILABLE:
+            decky.logger.error("websockets module not available - plugin will not work")
+            return
+        
+        # Test connection to Steam's CEF
+        try:
+            async with websockets.connect(f"ws://localhost:{self.cdp.cef_port}/json/version") as ws:
+                decky.logger.info(f"Successfully connected to Steam CEF on port {self.cdp.cef_port}")
+        except Exception as e:
+            decky.logger.error(f"Failed to connect to Steam CEF on port {self.cdp.cef_port}: {e}")
+            decky.logger.info("Make sure 'Allow Remote CEF Debugging' is enabled in Steam settings")
         
         decky.logger.info("Decky Chrome plugin initialized successfully")
-    
-    async def handle_websocket(self, websocket, path):
-        """Handle WebSocket connections from browser tabs"""
-        try:
-            decky.logger.info(f"WebSocket connection from {websocket.remote_address}")
-            
-            async for message in websocket:
-                try:
-                    data = json.loads(message)
-                    
-                    # Register tab connection
-                    if data.get("type") == "register":
-                        tab_id = data.get("tab_id")
-                        if tab_id and tab_id in self.cdp.tabs:
-                            self.cdp.websocket_connections[tab_id] = websocket
-                            self.cdp.tabs[tab_id]["ws_url"] = str(websocket.remote_address)
-                            decky.logger.info(f"Registered WebSocket for tab {tab_id}")
-                    
-                    # Handle CDP responses
-                    elif "method" in data:
-                        decky.logger.debug(f"CDP message: {data}")
-                
-                except json.JSONDecodeError:
-                    decky.logger.error("Invalid JSON received")
-                except Exception as e:
-                    decky.logger.error(f"Error handling message: {e}")
-        
-        except websockets.exceptions.ConnectionClosed:
-            decky.logger.info("WebSocket connection closed")
-        except Exception as e:
-            decky.logger.error(f"WebSocket error: {e}")
     
     async def _unload(self):
         """Called when plugin is unloaded"""
@@ -228,11 +240,6 @@ class Plugin:
         # Close all tabs
         for tab_id in list(self.cdp.tabs.keys()):
             await self.cdp.close_tab(tab_id)
-        
-        # Stop WebSocket server
-        if WEBSOCKETS_AVAILABLE and self.ws_server:
-            self.ws_server.close()
-            await self.ws_server.wait_closed()
         
         decky.logger.info("Decky Chrome plugin unloaded")
     

@@ -60,6 +60,7 @@ jobs:
             client.js
             README.md
             LICENSE
+            py_modules/
           if-no-files-found: error
 
   release:
