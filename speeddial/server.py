@@ -86,7 +86,13 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def main():
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    try:
+        server = ThreadingHTTPServer((HOST, PORT), Handler)
+    except OSError as e:
+        if e.errno == 98:  # address already in use
+            print(f"SpeedDial server port {PORT} already in use, exiting.")
+            return
+        raise
     print(f"SpeedDial server running at http://{HOST}:{PORT}/speeddial.html")
     server.serve_forever()
 
