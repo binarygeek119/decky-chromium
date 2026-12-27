@@ -56,6 +56,8 @@ jobs:
             package.json
             plugin.json
             main.py
+            settings.py
+            client.js
             README.md
             LICENSE
           if-no-files-found: error
