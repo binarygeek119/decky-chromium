@@ -72,6 +72,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Download build artifact
         uses: actions/download-artifact@v4
@@ -86,10 +88,50 @@ jobs:
           cd package
           zip -r "../decky-chrome-${{ github.ref_name }}.zip" decky-chrome
 
+      - name: Build release notes
+        id: notes
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PREV=$(git tag --sort=-v:refname | grep -E '^v' | grep -v "^${TAG}$" | head -n 1 || true)
+          echo "prev=${PREV}" >> $GITHUB_OUTPUT
+          {
+            echo "## Decky Chromium ${TAG}"
+            echo ""
+            echo "Fullscreen Chromium browser plugin for Steam Deck (QtWebEngine) with Decky Loader."
+            echo ""
+            echo "### Install (Decky: Install from ZIP)"
+            printf '1. Download `%s` from the Assets below.\n' "decky-chrome-${TAG}.zip"
+            echo "2. In Decky Loader: Settings/Developer -> Install Plugin from ZIP."
+            echo "3. Restart plugin loader / Steam if needed."
+            echo ""
+            echo "### Manual install (SSH)"
+            echo '```bash'
+            echo "cd /tmp"
+            echo "curl -L -o decky-chrome.zip https://github.com/binarygeek119/decky-chromium/releases/download/${TAG}/decky-chrome-${TAG}.zip"
+            echo "sudo rm -rf /home/deck/homebrew/plugins/decky-chrome"
+            echo "sudo unzip -o decky-chrome.zip -d /home/deck/homebrew/plugins/decky-chrome"
+            echo "sudo systemctl restart plugin_loader.service"
+            echo '```'
+            echo ""
+            echo "### Notes"
+            echo "- Requires PySide6/QtWebEngine on the Deck (use the plugin's **Check/Install Dependencies** button)."
+            echo "- Widevine can be installed from the plugin settings."
+            echo ""
+            echo "### Changes"
+            if [ -n "$PREV" ]; then
+              git log --pretty=format:'- %s' "${PREV}..HEAD" || true
+            else
+              git log --pretty=format:'- %s' -n 20 || true
+            fi
+            echo ""
+          } > RELEASE_NOTES.md
+          echo "body_path=RELEASE_NOTES.md" >> $GITHUB_OUTPUT
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: decky-chrome-${{ github.ref_name }}.zip
-          generate_release_notes: true
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
