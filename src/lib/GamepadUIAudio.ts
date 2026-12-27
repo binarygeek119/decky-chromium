@@ -1,4 +1,5 @@
-import { Module, findModuleChild } from "decky-frontend-lib";
+import { Module } from "decky-frontend-lib";
+import { findInModulesOrScopes } from './moduleCompat';
 import { findSteamVar } from "./steamScope";
 
 export type SoundEffect =
@@ -46,7 +47,7 @@ export interface AudioPlaybackManager {
   PlayAudioURL: (path: SFXPath) => void;
 }
 
-export const GamepadUIAudio: GamepadUIAudio | undefined = findModuleChild((m: Module) => {
+export const GamepadUIAudio: GamepadUIAudio | undefined = findInModulesOrScopes((m: Module) => {
   if (typeof m !== "object") return undefined;
   for (let prop in m) {
     if (m[prop]?.GamepadUIAudio) {
