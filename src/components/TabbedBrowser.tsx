@@ -23,7 +23,7 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
 
     const activateTab = async (id: string) => {
         if (id === "__home__") {
-            tabManager.activeTabLoad("home");
+            tabManager.activeTabLoadHome();
             return;
         }
         if (id === "__speeddial__") {
