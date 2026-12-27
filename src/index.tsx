@@ -2,8 +2,7 @@ import {
   ButtonItem,
   PanelSection,
   PanelSectionRow,
-  TextField,
-  staticClasses
+  TextField
 } from "@decky/ui";
 import {
   callable,

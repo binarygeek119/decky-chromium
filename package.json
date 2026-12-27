@@ -26,6 +26,7 @@
     "url": "https://github.com/binarygeek119/decky-chrome/issues"
   },
   "homepage": "https://github.com/binarygeek119/decky-chrome#readme",
+  "packageManager": "pnpm@9.15.9",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^4.11.0",
