@@ -27,6 +27,14 @@ class BackendService {
         if (!res.success) throw new Error(res.result);
         return { id, ...res.result };
     }
+
+    async widevineStatus() {
+        return this.serverApi!.callPluginMethod('widevine_status');
+    }
+
+    async installWidevine() {
+        return this.serverApi!.callPluginMethod('install_widevine');
+    }
 }
 
 export const backendService = new BackendService()

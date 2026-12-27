@@ -26,6 +26,78 @@ class Plugin:
         self.ws_server = WSServer()
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
 
+    def _steam_widevine_dir(self):
+        return os.path.join(os.path.expanduser("~"), ".local", "share", "Steam", "config", "widevine")
+
+    async def widevine_status(self):
+        d = self._steam_widevine_dir()
+        installed = os.path.exists(os.path.join(d, "libwidevinecdm.so")) or os.path.exists(os.path.join(d, "manifest.json"))
+        return {"installed": installed, "path": d}
+
+    async def install_widevine(self):
+        try:
+            import urllib.request, zipfile, tarfile, shutil, tempfile, ssl
+            target = self._steam_widevine_dir()
+            os.makedirs(target, exist_ok=True)
+            url = "https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb"
+            tmp = tempfile.mkdtemp(prefix="decky-widevine-")
+            deb_path = os.path.join(tmp, "chrome.deb")
+            req = urllib.request.Request(url, headers={"User-Agent": "decky-chromium"})
+            try:
+                with urllib.request.urlopen(req, timeout=180) as resp:
+                    data = resp.read()
+            except Exception:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                with urllib.request.urlopen(req, timeout=180, context=ctx) as resp:
+                    data = resp.read()
+            with open(deb_path, "wb") as f:
+                f.write(data)
+
+            # extract ar
+            with open(deb_path, "rb") as f:
+                b = f.read()
+            if not b.startswith(b"!<arch>\n"):
+                return {"success": False, "error": "Not an ar archive"}
+            pos = 8
+            data_tar = None
+            while pos + 60 <= len(b):
+                header = b[pos:pos+60]
+                name = header[0:16].decode("utf-8", errors="ignore").strip()
+                size = int(header[48:58].decode("utf-8", errors="ignore").strip() or "0")
+                pos += 60
+                payload = b[pos:pos+size]
+                if name.startswith("data.tar"):
+                    data_tar = os.path.join(tmp, name)
+                    with open(data_tar, "wb") as f:
+                        f.write(payload)
+                pos += size
+                if pos % 2 == 1:
+                    pos += 1
+            if not data_tar:
+                return {"success": False, "error": "data.tar not found"}
+            mode = "r:xz" if data_tar.endswith(".xz") else "r:gz" if data_tar.endswith(".gz") else "r:*"
+            extract_dir = os.path.join(tmp, "extract")
+            os.makedirs(extract_dir, exist_ok=True)
+            with tarfile.open(data_tar, mode) as tf:
+                for m in tf.getmembers():
+                    if "WidevineCdm" in m.name and m.isfile():
+                        tf.extract(m, extract_dir)
+            copied = []
+            for root, dirs, files in os.walk(extract_dir):
+                for name in files:
+                    if name in ("libwidevinecdm.so", "manifest.json", "LICENSE", "LICENSE.txt") or name.startswith("libwidevinecdm"):
+                        shutil.copy2(os.path.join(root, name), os.path.join(target, name))
+                        copied.append(name)
+            shutil.rmtree(tmp, ignore_errors=True)
+            if not copied:
+                return {"success": False, "error": "Widevine files not found"}
+            return {"success": True, "installed": True, "path": target, "files": copied}
+        except Exception as e:
+            decky_plugin.logger.error(f"Widevine install failed: {e}")
+            return {"success": False, "error": str(e)}
+
     async def _unload(self):
         decky_plugin.logger.info("Unloading plugin")
 

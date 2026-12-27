@@ -166,6 +166,21 @@ export const QAMContent: VFC = ({ }) => {
 
                 </>
             }
+            <PanelSection title='Widevine (Steam CEF)'>
+                <PanelSectionRow>
+                    <ButtonItem
+                        layout='below'
+                        onClick={async () => {
+                            const res: any = await backendService.installWidevine();
+                            const r = (res as any)?.result ?? res;
+                            if (r?.success) alert('Widevine installed. Restart Steam to take effect.');
+                            else alert('Widevine install failed: ' + (r?.error || 'unknown error'));
+                        }}
+                    >
+                        Install Widevine
+                    </ButtonItem>
+                </PanelSectionRow>
+            </PanelSection>
             <PanelSection title='other'>
                 <PanelSectionRow>
                     <ButtonItem layout='below' onClick={() => openUrl('localhost:8080', true)}>
