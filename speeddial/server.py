@@ -29,12 +29,26 @@ def _find_favorites_file():
     return candidates[0] if candidates else None
 
 
+import hashlib
+
+def _thumb_name_for_url(url):
+    h = hashlib.sha1((url or "").encode("utf-8")).hexdigest()[:16]
+    return h + ".png"
+
+
 def _flatten_favorites(node, out):
     if not isinstance(node, dict):
         return
     for key, value in node.items():
         if isinstance(value, str) and key.endswith("_P"):
-            out.append({"title": key[:-2], "url": value})
+            url = value
+            thumb = _thumb_name_for_url(url)
+            thumb_path = os.path.join(HERE, "thumbs", thumb)
+            out.append({
+                "title": key[:-2],
+                "url": url,
+                "thumb": f"/thumbs/{thumb}" if os.path.exists(thumb_path) else "",
+            })
         elif isinstance(value, dict):
             _flatten_favorites(value, out)
 

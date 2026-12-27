@@ -16,11 +16,15 @@ async function loadFavorites() {
       const title = item.title || url;
       let favicon = '';
       try { favicon = 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(new URL(url).hostname) + '&sz=64'; } catch {}
+      const thumb = item.thumb || '';
       const a = document.createElement('a');
       a.className = 'card';
       a.href = url;
       a.innerHTML = `
-        <div class="thumb"><img class="icon" src="${favicon}" alt="" onerror="this.style.display='none'"></div>
+        <div class="thumb">
+          ${thumb ? `<img class="shot" src="${thumb}" alt="" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">` : ``}
+          <img class="icon" src="${favicon}" alt="" style="${thumb ? 'display:none' : ''}" onerror="this.style.display='none'">
+        </div>
         <div class="info">
           <div class="title"></div>
           <div class="url"></div>
@@ -39,6 +43,8 @@ function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const gp of pads) {
     if (!gp) continue;
+    if (gp.buttons?.[6]?.pressed) window.scrollBy({ top: -20, behavior: 'auto' }); // L2
+    if (gp.buttons?.[7]?.pressed) window.scrollBy({ top: 20, behavior: 'auto' });  // R2
     if (gp.buttons?.[4]?.pressed) window.scrollBy({ top: -20, behavior: 'auto' }); // L1
     if (gp.buttons?.[5]?.pressed) window.scrollBy({ top: 20, behavior: 'auto' });  // R1
   }

@@ -1,6 +1,7 @@
 import { ConfirmModal, Marquee, TextField, gamepadDialogClasses, getFocusNavController, showModal, sleep } from "decky-frontend-lib";
 import { ChangeEvent, FocusEvent, VFC, useEffect, useState } from "react";
 import { favoritesManager } from "../classes/FavoritesManager";
+import { backendService } from "../classes/BackendService";
 import { TabManager } from "../classes/TabManager";
 import { ConfirmFavoriteOverwriteModal } from "./ConfrimationModals";
 import { classes } from '../lib/staticClasses';
@@ -42,6 +43,7 @@ export const NewFavoriteModal: VFC<NewFavoriteModalProps> = ({ tabManager, paren
                 const confirm = () => {
                     closeModal()
                     favoritesManager.addFavorite(favoriteName, editedUrl, parentPath)
+                    backendService.serverApi?.callPluginMethod('save_favorite_thumbnail', { url: editedUrl, name: favoriteName }).catch(() => {})
                 }
                 if (favoritesManager.doesExist([...parentPath, favoriteName], false)) {
                     showModal(

@@ -130,6 +130,46 @@ WantedBy=multi-user.target
     def _speed_dial_file(self):
         return os.path.join(self._config_dir(), "speeddial.json")
 
+    def _thumb_dir(self):
+        d = os.path.join(decky_plugin.DECKY_PLUGIN_DIR, "speeddial", "thumbs")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _thumb_name_for_url(self, url):
+        import hashlib, re
+        h = hashlib.sha1((url or "").encode("utf-8")).hexdigest()[:16]
+        return h + ".png"
+
+    async def save_favorite_thumbnail(self, url="", name=""):
+        try:
+            if not url:
+                return {"success": False, "error": "missing url"}
+            import urllib.request, urllib.parse, ssl
+            thumb_name = self._thumb_name_for_url(url)
+            thumb_path = os.path.join(self._thumb_dir(), thumb_name)
+            # screenshot service
+            shot_url = "https://image.thum.io/get/width/640/crop/360/noanimate/" + url
+            req = urllib.request.Request(shot_url, headers={"User-Agent": "decky-chromium"})
+            def _dl():
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as resp:
+                        data = resp.read()
+                except Exception:
+                    ctx = ssl.create_default_context()
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                    with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+                        data = resp.read()
+                if not data:
+                    raise Exception("empty response")
+                with open(thumb_path, "wb") as f:
+                    f.write(data)
+                return len(data)
+            size = await asyncio.to_thread(_dl)
+            return {"success": True, "path": thumb_path, "name": thumb_name, "url": f"/thumbs/{thumb_name}", "size": size}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     def _speed_dial_html_path(self):
         return os.path.join(self._config_dir(), "speeddial.html")
 
