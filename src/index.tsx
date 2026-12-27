@@ -16,6 +16,8 @@ const getSettings = callable<[], any>("get_settings");
 const setMenuSettings = callable<[menu_position: number, show_menu_entry: boolean], any>("set_menu_settings");
 const checkDependencies = callable<[], any>("check_dependencies");
 const installDependencies = callable<[], any>("install_dependencies");
+const checkUpdate = callable<[], any>("check_update");
+const doUpdate = callable<[], any>("do_update");
 
 const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuPosition:number; showMenuEntry:boolean; onMenuSettingsChange:(p:number,s:boolean)=>void}) => {
   const [url, setUrl] = useState("https://www.google.com");
@@ -27,6 +29,7 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
   const [menuPos, setMenuPos] = useState(menuPosition);
   const [menuEnabled, setMenuEnabled] = useState(showMenuEntry);
   const [deps, setDeps] = useState<any>(null);
+  const [updateInfo, setUpdateInfo] = useState<any>(null);
 
   const refresh = async () => {
     try {
@@ -119,6 +122,38 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
       else setMessage(`Dependency install failed: ${p?.error || "see logs"}`);
     } catch (e:any) {
       setMessage(`Dependency install failed: ${String(e)}`);
+    }
+    setBusy(false);
+  };
+
+  const onCheckUpdate = async () => {
+    setBusy(true);
+    setMessage("Checking for updates...");
+    try {
+      const r:any = await checkUpdate();
+      const p = r?.result ?? r;
+      setUpdateInfo(p);
+      if (!p?.success) setMessage(`Update check failed: ${p?.error || "unknown error"}`);
+      else if (p?.update_available) setMessage(`Update available: ${p.current} → ${p.latest}`);
+      else setMessage(`Up to date (v${p?.current || "?"})`);
+    } catch (e:any) {
+      setMessage(`Update check failed: ${String(e)}`);
+    }
+    setBusy(false);
+  };
+
+  const onDoUpdate = async () => {
+    setBusy(true);
+    setMessage("Updating plugin...");
+    try {
+      const r:any = await doUpdate();
+      const p = r?.result ?? r;
+      if (p?.success && p?.updated) setMessage(`Updated to v${p?.version || "latest"}. Restarting plugin loader...`);
+      else if (p?.success && !p?.updated) setMessage(p?.message || "Already up to date.");
+      else setMessage(`Update failed: ${p?.error || "unknown error"}`);
+      await onCheckUpdate();
+    } catch (e:any) {
+      setMessage(`Update failed: ${String(e)}`);
     }
     setBusy(false);
   };
@@ -260,6 +295,30 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
             <div>PySide6: {String(deps.pyside6 ?? "missing")}</div>
             <div>QtWebEngine: {deps.qtwebengine ? "ok" : "missing"}</div>
           </div>
+        </PanelSectionRow>
+      )}
+
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={onCheckUpdate} disabled={busy}>
+          Check for Updates
+        </ButtonItem>
+      </PanelSectionRow>
+
+      {updateInfo?.success && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", lineHeight: "1.4" }}>
+            <div>Current: <b>v{String(updateInfo.current || "?")}</b></div>
+            <div>Latest: <b>v{String(updateInfo.latest || "?")}</b></div>
+            {updateInfo.update_available ? <div style={{ color: "#7CFC98" }}>Update available</div> : <div style={{ opacity: 0.8 }}>Up to date</div>}
+          </div>
+        </PanelSectionRow>
+      )}
+
+      {updateInfo?.success && updateInfo?.update_available && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={onDoUpdate} disabled={busy}>
+            Update Plugin
+          </ButtonItem>
         </PanelSectionRow>
       )}
     </PanelSection>

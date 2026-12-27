@@ -95,6 +95,130 @@ class Plugin:
             decky.logger.exception(f"Dependency install failed: {e}")
             return {"success": False, "error": str(e)}
 
+    # -------------------------
+    # Updates
+    # -------------------------
+    def _local_version(self) -> str:
+        try:
+            pkg = PLUGIN_DIR / "package.json"
+            if pkg.exists():
+                return json.loads(pkg.read_text()).get("version", "0.0.0")
+        except Exception:
+            pass
+        return "0.0.0"
+
+    def _version_tuple(self, v: str):
+        import re
+        parts = re.findall(r"\d+", v or "")
+        return tuple(int(p) for p in parts) or (0,)
+
+    async def check_update(self) -> dict:
+        try:
+            import ssl
+            url = "https://api.github.com/repos/binarygeek119/decky-chromium/releases/latest"
+            req = urllib.request.Request(url, headers={"User-Agent": "decky-chromium", "Accept": "application/vnd.github+json"})
+            try:
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+            except Exception as e:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                with urllib.request.urlopen(req, timeout=20, context=ctx) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+
+            tag = (data.get("tag_name") or "").strip()
+            latest = tag.lstrip("v")
+            current = self._local_version()
+            asset_url = None
+            asset_name = None
+            for a in data.get("assets") or []:
+                name = a.get("name","")
+                if name.endswith(".zip") and "decky-chrome" in name:
+                    asset_url = a.get("browser_download_url")
+                    asset_name = name
+                    break
+            if not asset_url and (data.get("assets") or []):
+                asset_url = data["assets"][0].get("browser_download_url")
+                asset_name = data["assets"][0].get("name")
+            return {
+                "success": True,
+                "current": current,
+                "latest": latest,
+                "tag": tag,
+                "update_available": self._version_tuple(latest) > self._version_tuple(current),
+                "asset_url": asset_url,
+                "asset_name": asset_name,
+                "html_url": data.get("html_url"),
+                "body": (data.get("body") or "")[:2000],
+            }
+        except Exception as e:
+            decky.logger.exception(f"Update check failed: {e}")
+            return {"success": False, "error": str(e), "current": self._local_version()}
+
+    async def do_update(self) -> dict:
+        try:
+            info = await self.check_update()
+            if not info.get("success"):
+                return info
+            if not info.get("update_available"):
+                return {"success": True, "updated": False, "message": "Already up to date", **info}
+            asset_url = info.get("asset_url")
+            if not asset_url:
+                return {"success": False, "error": "No release asset found", **info}
+
+            import ssl, tempfile
+            tmp = Path(tempfile.mkdtemp(prefix="decky-chrome-update-"))
+            zip_path = tmp / "update.zip"
+            req = urllib.request.Request(asset_url, headers={"User-Agent": "decky-chromium"})
+            try:
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    zip_path.write_bytes(resp.read())
+            except Exception:
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE
+                with urllib.request.urlopen(req, timeout=120, context=ctx) as resp:
+                    zip_path.write_bytes(resp.read())
+
+            extract_dir = tmp / "extract"
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(zip_path, "r") as z:
+                z.extractall(extract_dir)
+
+            # find plugin root (contains plugin.json)
+            src_root = None
+            for p in [extract_dir] + list(extract_dir.rglob("plugin.json")):
+                cand = p.parent if p.name == "plugin.json" else p
+                if (cand / "plugin.json").exists() and (cand / "main.py").exists():
+                    src_root = cand
+                    break
+            if not src_root:
+                return {"success": False, "error": "Could not find plugin files in update package"}
+
+            # Copy files over plugin dir (preserve runtime/settings dirs outside PLUGIN_DIR)
+            for item in src_root.iterdir():
+                dst = PLUGIN_DIR / item.name
+                if item.is_dir():
+                    if dst.exists():
+                        shutil.rmtree(dst)
+                    shutil.copytree(item, dst)
+                else:
+                    shutil.copy2(item, dst)
+
+            # restart plugin loader
+            try:
+                subprocess.Popen(["systemctl", "restart", "plugin_loader.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception as e:
+                decky.logger.warning(f"Update installed but restart failed: {e}")
+                return {"success": True, "updated": True, "restarted": False, "version": info.get("latest"), "message": "Updated. Please restart plugin loader manually."}
+
+            return {"success": True, "updated": True, "restarted": True, "version": info.get("latest")}
+        except Exception as e:
+            decky.logger.exception(f"Update failed: {e}")
+            return {"success": False, "error": str(e)}
+
+
     async def _main(self):
         decky.logger.info("Decky Chromium (QtWebEngine) plugin loaded")
 
