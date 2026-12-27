@@ -19,12 +19,12 @@
   "license": "BSD-3-Clause",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/binarygeek119/decky-chrome.git"
+    "url": "git+https://github.com/binarygeek119/decky-chromium.git"
   },
   "bugs": {
-    "url": "https://github.com/binarygeek119/decky-chrome/issues"
+    "url": "https://github.com/binarygeek119/decky-chromium/issues"
   },
-  "homepage": "https://github.com/binarygeek119/decky-chrome#readme",
+  "homepage": "https://github.com/binarygeek119/decky-chromium#readme",
   "packageManager": "pnpm@9.15.9",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",

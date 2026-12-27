@@ -31,7 +31,7 @@ This plugin uses a WebSocket-based architecture to communicate with browser tabs
 
 Install via the Decky Loader plugin store, or manually:
 
-1. Download the latest release from [GitHub Releases](https://github.com/binarygeek119/decky-chrome/releases)
+1. Download the latest release from [GitHub Releases](https://github.com/binarygeek119/decky-chromium/releases)
 2. Extract to `/home/deck/homebrew/plugins/decky-chrome/`
 3. Restart Steam or Decky Loader
 
