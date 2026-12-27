@@ -74,11 +74,13 @@ class Plugin:
                 await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
             await self.shared_js_tab.evaluate("""
                 if (window.CHROMIUM_TAB) {
-                    const w = window.outerWidth || 1280;
-                    const h = window.outerHeight || 800;
-                    window.CHROMIUM_TAB.WIDTH = w;
-                    window.CHROMIUM_TAB.HEIGHT = h;
-                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, 0, w, h);
+                    const w = (window.screen?.width || window.outerWidth || 1280);
+                    const h = (window.screen?.height || window.outerHeight || 800);
+                    const ww = (w > 10 ? w : 1280);
+                    const hh = (h > 10 ? h : 800);
+                    window.CHROMIUM_TAB.WIDTH = ww;
+                    window.CHROMIUM_TAB.HEIGHT = hh;
+                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, 0, ww, hh);
                     window.CHROMIUM_TAB.m_browserView.SetVisible(true);
                     window.CHROMIUM_TAB.m_browserView.SetFocus(true);
                 }
