@@ -36,11 +36,13 @@ const ChromiumBrowser: VFC = () => {
   }, []);
 
   if (!browser) return <div style={{ color: "white", padding: "20px" }}>Loading browser...</div>;
+  if (!BrowserContainer) return <div style={{ color: "white", padding: "20px" }}>BrowserContainer not found.</div>;
 
   return (
     <div style={{ marginTop: "40px", height: "calc(100% - 40px)", background: "#0e141b" }}>
       <BrowserContainer
         browser={browser}
+        className={"browserContainer"}
         visible={true}
         hideForModals={true}
         external={true}
@@ -54,15 +56,20 @@ const ChromiumBrowser: VFC = () => {
 
 
 export default definePlugin((serverApi: ServerAPI) => {
-  (serverApi as any).routerHook.addRoute(routePath, () => <ChromiumBrowser />, { exact: true });
-  const unpatch = patchMenu();
+  try {
+    (serverApi as any).routerHook.addRoute(routePath, () => <ChromiumBrowser />, { exact: true });
+  } catch (e) {
+    console.error("[DeckyChromium] route add failed", e);
+  }
+  let unpatch = () => {};
+  try { unpatch = patchMenu(); } catch (e) { console.error("[DeckyChromium] menu patch failed", e); }
   return {
     title: <div className={staticClasses.Title}>Decky Chromium</div>,
-    content: <div style={{ padding: "8px" }}>Open Chromium from the menu.</div>,
+    content: <div style={{ padding: "8px" }}>Open Chromium from the side menu.</div>,
     icon: <FaChrome />,
     onDismount() {
-      (serverApi as any).routerHook.removeRoute(routePath);
-      unpatch();
+      try { (serverApi as any).routerHook.removeRoute(routePath); } catch {}
+      try { unpatch(); } catch {}
     },
   };
 });
