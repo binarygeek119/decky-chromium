@@ -81,8 +81,10 @@ jobs:
 
       - name: Create distribution zip
         run: |
-          cd decky-chrome
-          zip -r "../decky-chrome-${{ github.ref_name }}.zip" .
+          mkdir -p package/decky-chrome
+          cp -r decky-chrome/* package/decky-chrome/
+          cd package
+          zip -r "../decky-chrome-${{ github.ref_name }}.zip" decky-chrome
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
