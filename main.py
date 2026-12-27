@@ -64,7 +64,10 @@ class Plugin:
         self.ws_server = WSServer()
         self.ws_server.plugin = self
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
-        self.tasks.append(asyncio.create_task(self._run_speeddial_server(), name='speeddial_server'))
+        try:
+            self.tasks.append(asyncio.create_task(Plugin._run_speeddial_server(self), name='speeddial_server'))
+        except Exception as e:
+            decky_plugin.logger.error(f"Failed to start SpeedDial server task: {e}")
 
     def _config_dir(self):
         d = os.path.join(os.path.expanduser("~"), ".config", "decky-chromium")
