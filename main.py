@@ -72,7 +72,18 @@ class Plugin:
                 await self.shared_js_tab.open_websocket()
             if url:
                 await self.shared_js_tab.evaluate(f"window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.LoadURL({json.dumps(url)});")
-            await self.shared_js_tab.evaluate("window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetVisible(true); window.CHROMIUM_TAB && window.CHROMIUM_TAB.m_browserView.SetFocus(true);")
+            await self.shared_js_tab.evaluate("""
+                if (window.CHROMIUM_TAB) {
+                    const w = window.outerWidth || 1280;
+                    const h = window.outerHeight || 800;
+                    const top = window.CHROMIUM_TAB.TOP_OFFSET || 56;
+                    window.CHROMIUM_TAB.WIDTH = w;
+                    window.CHROMIUM_TAB.HEIGHT = h;
+                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, top, w, h - top);
+                    window.CHROMIUM_TAB.m_browserView.SetVisible(true);
+                    window.CHROMIUM_TAB.m_browserView.SetFocus(true);
+                }
+            """)
             return {"success": True}
         except Exception as e:
             decky.logger.exception(f"open_chromium_page failed: {e}")

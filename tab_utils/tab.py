@@ -21,8 +21,8 @@ async def create_chromium_tab(home_url: str = "https://www.google.com"):
                         window.CHROMIUM_TAB = undefined;
                     }
                     window.CHROMIUM_TAB = window.DFL.Router.WindowStore.GamepadUIMainWindowInstance.CreateBrowserView("chromium");
-                    window.CHROMIUM_TAB.WIDTH = 860;
-                    window.CHROMIUM_TAB.HEIGHT = 495;
+                    window.CHROMIUM_TAB.WIDTH = window.outerWidth || 1280;
+                    window.CHROMIUM_TAB.HEIGHT = window.outerHeight || 800;
                     window.CHROMIUM_TAB.TOP_OFFSET = 56;
                     window.CHROMIUM_TAB.m_browserView.SetBounds(0, window.CHROMIUM_TAB.TOP_OFFSET, window.CHROMIUM_TAB.WIDTH, window.CHROMIUM_TAB.HEIGHT - window.CHROMIUM_TAB.TOP_OFFSET);
                     window.CHROMIUM_TAB.m_browserView.LoadURL("data:text/plain,to_be_chromium");
