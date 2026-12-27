@@ -14,6 +14,8 @@ const installWidevine = callable<[], any>("install_widevine");
 const uninstallWidevine = callable<[], any>("uninstall_widevine");
 const getSettings = callable<[], any>("get_settings");
 const setMenuSettings = callable<[menu_position: number, show_menu_entry: boolean], any>("set_menu_settings");
+const checkDependencies = callable<[], any>("check_dependencies");
+const installDependencies = callable<[], any>("install_dependencies");
 
 const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuPosition:number; showMenuEntry:boolean; onMenuSettingsChange:(p:number,s:boolean)=>void}) => {
   const [url, setUrl] = useState("https://www.google.com");
@@ -24,6 +26,7 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
   const [message, setMessage] = useState("");
   const [menuPos, setMenuPos] = useState(menuPosition);
   const [menuEnabled, setMenuEnabled] = useState(showMenuEntry);
+  const [deps, setDeps] = useState<any>(null);
 
   const refresh = async () => {
     try {
@@ -86,6 +89,36 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
       await refresh();
     } catch (e: any) {
       setMessage(`Stop failed: ${String(e)}`);
+    }
+    setBusy(false);
+  };
+
+  const onCheckDeps = async () => {
+    setBusy(true);
+    setMessage("Checking dependencies...");
+    try {
+      const r:any = await checkDependencies();
+      const p = r?.result ?? r;
+      setDeps(p);
+      if (p?.ok) setMessage("Dependencies OK (PySide6 + QtWebEngine found).");
+      else setMessage(`Missing dependencies. PySide6=${p?.pyside6 ?? "missing"}, QtWebEngine=${p?.qtwebengine ? "ok" : "missing"}`);
+    } catch (e:any) {
+      setMessage(`Dependency check failed: ${String(e)}`);
+    }
+    setBusy(false);
+  };
+
+  const onInstallDeps = async () => {
+    setBusy(true);
+    setMessage("Installing dependencies (SteamOS/pacman)... this may take a while.");
+    try {
+      const r:any = await installDependencies();
+      const p = r?.result ?? r;
+      if (p?.status) setDeps(p.status);
+      if (p?.success) setMessage("Dependencies installed.");
+      else setMessage(`Dependency install failed: ${p?.error || "see logs"}`);
+    } catch (e:any) {
+      setMessage(`Dependency install failed: ${String(e)}`);
     }
     setBusy(false);
   };
@@ -205,6 +238,28 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
           <ButtonItem layout="below" onClick={onUninstallWidevine} disabled={busy}>
             Remove Widevine
           </ButtonItem>
+        </PanelSectionRow>
+      )}
+
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={onCheckDeps} disabled={busy}>
+          Check Dependencies
+        </ButtonItem>
+      </PanelSectionRow>
+
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={onInstallDeps} disabled={busy}>
+          Install Dependencies (SteamOS)
+        </ButtonItem>
+      </PanelSectionRow>
+
+      {deps && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", lineHeight: "1.4", opacity: 0.85 }}>
+            <div>Python: {String(deps.python || "")}</div>
+            <div>PySide6: {String(deps.pyside6 ?? "missing")}</div>
+            <div>QtWebEngine: {deps.qtwebengine ? "ok" : "missing"}</div>
+          </div>
         </PanelSectionRow>
       )}
     </PanelSection>

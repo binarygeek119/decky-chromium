@@ -44,6 +44,57 @@ class Plugin:
         checks["ok"] = bool(checks.get("pyside6")) and bool(checks.get("qtwebengine"))
         return {"success": True, **checks}
 
+    async def install_dependencies(self) -> dict:
+        """Best-effort install of PySide6/QtWebEngine on SteamOS (Arch)."""
+        try:
+            # Check first
+            status = await self.check_dependencies()
+            if status.get("ok"):
+                return {"success": True, "already_installed": True, "status": status}
+
+            cmds = []
+            # SteamOS read-only handling
+            if shutil.which("steamos-readonly"):
+                cmds.append(["sudo", "steamos-readonly", "disable"])
+            # Ensure pacman keyring is initialized (common on SteamOS)
+            if shutil.which("pacman-key"):
+                cmds.append(["sudo", "pacman-key", "--init"])
+                cmds.append(["sudo", "pacman-key", "--populate", "archlinux", "steamos"])
+            # Try common package names
+            # SteamOS/Arch names can vary; try a few combinations
+            install_attempts = [
+                ["sudo", "pacman", "-S", "--noconfirm", "pyside6", "python-pyside6"],
+                ["sudo", "pacman", "-S", "--noconfirm", "python-pyside6", "qt6-webengine"],
+                ["sudo", "pacman", "-S", "--noconfirm", "pyside6"],
+            ]
+            output = []
+            for cmd in cmds:
+                decky.logger.info(f"Running: {' '.join(cmd)}")
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+                output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1000:]})
+                # don't hard-fail on keyring/populate issues; continue
+
+            installed = False
+            for cmd in install_attempts:
+                decky.logger.info(f"Running: {' '.join(cmd)}")
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+                output.append({"cmd": " ".join(cmd), "code": r.returncode, "out": (r.stdout + "\n" + r.stderr)[-1000:]})
+                if r.returncode == 0:
+                    installed = True
+                    break
+
+            status_after = await self.check_dependencies()
+            return {
+                "success": bool(status_after.get("ok")),
+                "installed": bool(status_after.get("ok")),
+                "attempted": installed,
+                "status": status_after,
+                "steps": output[-6:],
+            }
+        except Exception as e:
+            decky.logger.exception(f"Dependency install failed: {e}")
+            return {"success": False, "error": str(e)}
+
     async def _main(self):
         decky.logger.info("Decky Chromium (QtWebEngine) plugin loaded")
 
