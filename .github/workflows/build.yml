@@ -64,6 +64,7 @@ jobs:
             py_modules/
             tab_utils/
             speeddial/
+            assets/
           if-no-files-found: error
 
   release:

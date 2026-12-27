@@ -53,29 +53,32 @@ def _flatten_favorites(node, out):
             _flatten_favorites(value, out)
 
 
+DEFAULT_ITEMS = [
+    {"title": "Google", "url": "https://www.google.com", "thumb": "/assets/site/google.jpg"},
+]
+
+
 def load_favorites():
+    items = []
     path = _find_favorites_file()
-    if not path or not os.path.exists(path):
-        return []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            return []
-        items = []
-        _flatten_favorites(data, items)
-        # de-dupe by url
-        seen = set()
-        uniq = []
-        for it in items:
-            url = it.get("url")
-            if not url or url in seen:
-                continue
-            seen.add(url)
-            uniq.append(it)
-        return uniq
-    except Exception:
-        return []
+    if path and os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                _flatten_favorites(data, items)
+        except Exception:
+            pass
+    # de-dupe by url, keep defaults first
+    seen = set()
+    uniq = []
+    for it in DEFAULT_ITEMS + items:
+        url = (it.get("url") or "").rstrip("/")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        uniq.append(it)
+    return uniq
 
 
 def refresh_thumbnail(url):
@@ -131,6 +134,26 @@ class Handler(SimpleHTTPRequestHandler):
             url = (qs.get("url") or [""])[0]
             result = refresh_thumbnail(url)
             self._send_json(result, 200 if result.get("success") else 500)
+            return
+        if parsed.path.startswith("/assets/"):
+            # serve plugin assets (e.g. /assets/site/google.jpg)
+            rel = parsed.path.lstrip("/")
+            base = os.path.join(os.path.dirname(HERE), "assets")
+            target = os.path.normpath(os.path.join(os.path.dirname(HERE), rel))
+            if not target.startswith(os.path.normpath(base) + os.sep) and target != os.path.normpath(base):
+                self.send_error(403)
+                return
+            if os.path.exists(target) and os.path.isfile(target):
+                ctype = "image/jpeg" if target.lower().endswith(".jpg") or target.lower().endswith(".jpeg") else "application/octet-stream"
+                with open(target, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            self.send_error(404)
             return
         if parsed.path in ("/", ""):
             self.path = "/speeddial.html"

@@ -1,6 +1,6 @@
 {
   "name": "decky-chromium",
-  "version": "1.5.9",
+  "version": "1.5.10",
   "description": "A web browser for Steam Deck (based on DeckWebBrowser)",
   "scripts": {
     "build": "shx rm -rf dist && rollup -c",
