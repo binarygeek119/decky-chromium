@@ -23,7 +23,6 @@ const getSpeedDial = callable<[], any>("get_speed_dial");
 const getSpeedDialUrl = callable<[], any>("get_speed_dial_url");
 
 const SpeedDialPage = () => {
-  // SpeedDial is now a browser-loaded page; redirect to browser page and load it.
   useEffect(() => {
     (async () => {
       try {
@@ -31,9 +30,9 @@ const SpeedDialPage = () => {
         const p = r?.result ?? r;
         const u = p?.url || "https://www.google.com";
         await openChromiumPage(u);
-        (routerHook as any).navigate?.("/decky-chromium/browser");
       } catch (e) { console.error(e); }
     })();
+    return () => { /* keep visible if navigating to browser page; browser page manages */ };
   }, []);
   return <div style={{ width: "100%", height: "100%" }} />;
 };
@@ -362,8 +361,8 @@ export default definePlugin(() => {
     });
   });
 
-  routerHook.addRoute("/decky-chromium", () => <SpeedDialPage />);
-  routerHook.addRoute("/decky-chromium/browser", () => <BrowserPage />);
+  routerHook.addRoute("/decky-chromium", () => <BrowserPage />);
+  routerHook.addRoute("/decky-chromium/speeddial", () => <SpeedDialPage />);
 
   const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
 
@@ -375,7 +374,7 @@ export default definePlugin(() => {
     onDismount() {
       try { unpatch(); } catch {}
       routerHook.removeRoute("/decky-chromium");
-      routerHook.removeRoute("/decky-chromium/browser");
+      routerHook.removeRoute("/decky-chromium/speeddial");
     },
   };
 });
