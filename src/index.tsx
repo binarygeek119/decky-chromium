@@ -219,6 +219,85 @@ function BrowserPanel() {
   );
 }
 
+function SettingsPanel() {
+  const [chromeInstalled, setChromeInstalled] = useState<boolean | null>(null);
+  const [installing, setInstalling] = useState(false);
+
+  useEffect(() => {
+    const checkChrome = async () => {
+      try {
+        const installed = await isChromeInstalled();
+        setChromeInstalled(installed);
+      } catch (e) {
+        console.error("Failed to check Chrome installation:", e);
+        setChromeInstalled(false);
+      }
+    };
+    checkChrome();
+  }, []);
+
+  const handleInstall = async () => {
+    setInstalling(true);
+    try {
+      const success = await installChrome();
+      if (success) {
+        setChromeInstalled(true);
+        toaster.toast({ title: "Chrome Installed", body: "Google Chrome has been installed successfully" });
+      } else {
+        toaster.toast({ title: "Install Failed", body: "Failed to install Google Chrome. Try installing manually via Discover." });
+      }
+    } catch (e) {
+      console.error("Installation failed:", e);
+      toaster.toast({ title: "Install Failed", body: "Installation failed" });
+    }
+    setInstalling(false);
+  };
+
+  if (chromeInstalled === null) {
+    return (
+      <PanelSection title="Settings">
+        <PanelSectionRow>
+          <div>Checking Chrome installation...</div>
+        </PanelSectionRow>
+      </PanelSection>
+    );
+  }
+
+  return (
+    <PanelSection title="Settings">
+      <PanelSectionRow>
+        <div style={{ fontSize: "14px", marginBottom: "8px" }}>
+          <strong>Google Chrome Status:</strong>
+        </div>
+        <div style={{ color: chromeInstalled ? "#4CAF50" : "#FF9800", fontSize: "12px" }}>
+          {chromeInstalled ? "✓ Installed" : "✗ Not Installed"}
+        </div>
+      </PanelSectionRow>
+      {!chromeInstalled && (
+        <PanelSectionRow>
+          <ButtonItem layout="below" onClick={handleInstall} disabled={installing}>
+            {installing ? "Installing..." : "Install Google Chrome"}
+          </ButtonItem>
+        </PanelSectionRow>
+      )}
+      {installing && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", color: "#999" }}>
+            This may take a few minutes...
+          </div>
+        </PanelSectionRow>
+      )}
+      {chromeInstalled && (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", color: "#999" }}>
+            Chrome is ready to use. You can close this settings panel.
+          </div>
+        </PanelSectionRow>
+      )}
+    </PanelSection>
+  );
+}
+
 function ChromeTab() {
   return (
     <div style={{ padding: "20px" }}>
@@ -238,6 +317,7 @@ export default definePlugin(() => {
     name: "Decky Chrome",
     titleView: <>"Decky Chrome"</>,
     content: <BrowserPanel />,
+    settings: <SettingsPanel />,
     icon: <FaChrome />,
     onDismount() {
       console.log("Decky Chrome unloading");
