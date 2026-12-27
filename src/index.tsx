@@ -23,6 +23,8 @@ const SpeedDialPage = () => {
   const [items, setItems] = useState<any[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => { hideChromiumPage().catch(() => {}); }, []);
+
   const load = async () => {
     try {
       const r:any = await getSpeedDial();
@@ -137,15 +139,34 @@ const BrowserPage = () => {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const h:any = await getHomeUrl();
         const hp = h?.result ?? h;
-        if (hp?.home_url) setUrl(hp.home_url);
+        if (!cancelled && hp?.home_url) setUrl(hp.home_url);
         await openChromiumPage(hp?.home_url || "https://www.google.com");
       } catch (e) { console.error(e); }
     })();
-    return () => { hideChromiumPage().catch(console.error); };
+
+    const checkRoute = () => {
+      const p = window.location?.pathname || "";
+      // Only show browser view on the browser page, hide elsewhere
+      if (p !== "/decky-chromium/browser") {
+        hideChromiumPage().catch(() => {});
+      } else {
+        openChromiumPage().catch(() => {});
+      }
+    };
+    window.addEventListener("popstate", checkRoute);
+    const t = setInterval(checkRoute, 500);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener("popstate", checkRoute);
+      clearInterval(t);
+      hideChromiumPage().catch(console.error);
+    };
   }, []);
 
   const go = async () => {
