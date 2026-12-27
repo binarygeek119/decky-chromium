@@ -76,10 +76,9 @@ class Plugin:
                 if (window.CHROMIUM_TAB) {
                     const w = window.outerWidth || 1280;
                     const h = window.outerHeight || 800;
-                    const top = window.CHROMIUM_TAB.TOP_OFFSET || 56;
                     window.CHROMIUM_TAB.WIDTH = w;
                     window.CHROMIUM_TAB.HEIGHT = h;
-                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, top, w, h - top);
+                    window.CHROMIUM_TAB.m_browserView.SetBounds(0, 0, w, h);
                     window.CHROMIUM_TAB.m_browserView.SetVisible(true);
                     window.CHROMIUM_TAB.m_browserView.SetFocus(true);
                 }
