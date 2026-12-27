@@ -1,4 +1,4 @@
-import { PanelSection, PanelSectionRow, Field, GamepadEvent, GamepadButton, showModal, ButtonItem, DropdownItem, ToggleField } from "decky-frontend-lib";
+import { PanelSection, PanelSectionRow, Field, GamepadEvent, GamepadButton, showModal, ButtonItem, DropdownItem, ToggleField, toaster } from "decky-frontend-lib";
 import { VFC, useMemo, useState } from "react";
 import { defaultUrl } from "../init";
 import { LAST_MENU_POSITION, SearchEngine, settingsManager } from "../classes/SettingsManager";
@@ -204,9 +204,9 @@ export const QAMContent: VFC = ({ }) => {
                         onClick={async () => {
                             const res: any = await backendService.checkUpdate();
                             const r = (res as any)?.result ?? res;
-                            if (!r?.success) { alert('Update check failed: ' + (r?.error || 'unknown error')); return; }
-                            if (r?.update_available) alert(`Update available: v${r.current} -> v${r.latest}. Use "Update Plugin" to install.`);
-                            else alert(`Up to date (v${r.current || '?'})`);
+                            if (!r?.success) { toaster.toast({ title: 'Update Check Failed', body: r?.error || 'unknown error' }); return; }
+                            if (r?.update_available) toaster.toast({ title: 'Update Available', body: `v${r.current} -> v${r.latest}. Use Update Plugin to install.` });
+                            else toaster.toast({ title: 'Up to Date', body: `Current version: v${r.current || '?'}` });
                         }}
                     >
                         Check for Updates
@@ -216,11 +216,12 @@ export const QAMContent: VFC = ({ }) => {
                     <ButtonItem
                         layout='below'
                         onClick={async () => {
+                            toaster.toast({ title: 'Updating', body: 'Checking and installing update...' });
                             const res: any = await backendService.doUpdate();
                             const r = (res as any)?.result ?? res;
-                            if (r?.success && r?.updated) alert(`Updated to v${r.version || 'latest'}. Restarting plugin loader...`);
-                            else if (r?.success) alert(r?.message || 'Already up to date.');
-                            else alert('Update failed: ' + (r?.error || 'unknown error'));
+                            if (r?.success && r?.updated) toaster.toast({ title: 'Updated', body: `Updated to v${r.version || 'latest'}. Restarting plugin loader...` });
+                            else if (r?.success) toaster.toast({ title: 'No Update', body: r?.message || 'Already up to date.' });
+                            else toaster.toast({ title: 'Update Failed', body: r?.error || 'unknown error' });
                         }}
                     >
                         Update Plugin
