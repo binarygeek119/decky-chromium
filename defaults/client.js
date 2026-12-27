@@ -335,4 +335,60 @@
         elt.focus();
         try { if (selection && selection[0] !== null) elt.setSelectionRange(...selection); } catch { }
     }, true);
+
+    // Allow paste into focused text fields (Steam/CEF can block default paste behavior)
+    const isTextInput = (el) => {
+        if (!el) return false;
+        if (el.isContentEditable) return true;
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag === 'textarea') return !el.disabled && !el.readOnly;
+        if (tag === 'input') {
+            const type = (el.type || 'text').toLowerCase();
+            return !['checkbox','radio','button','submit','reset','file','range','color','date','time','datetime-local','month','week'].includes(type) && !el.disabled && !el.readOnly;
+        }
+        return false;
+    };
+
+    const insertText = (el, text) => {
+        if (!text) return;
+        if (el.isContentEditable) {
+            document.execCommand('insertText', false, text);
+            return;
+        }
+        const start = el.selectionStart ?? el.value.length;
+        const end = el.selectionEnd ?? el.value.length;
+        const before = el.value.slice(0, start);
+        const after = el.value.slice(end);
+        el.value = before + text + after;
+        const pos = start + text.length;
+        try { el.setSelectionRange(pos, pos); } catch {}
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    document.addEventListener('paste', (evt) => {
+        const el = document.activeElement;
+        if (!isTextInput(el)) return;
+        const text = evt.clipboardData?.getData('text');
+        if (!text) return;
+        evt.preventDefault();
+        evt.stopPropagation();
+        insertText(el, text);
+    }, true);
+
+    document.addEventListener('keydown', async (evt) => {
+        if (!(evt.ctrlKey || evt.metaKey) || evt.key.toLowerCase() !== 'v') return;
+        const el = document.activeElement;
+        if (!isTextInput(el)) return;
+        try {
+            if (navigator.clipboard?.readText) {
+                const text = await navigator.clipboard.readText();
+                if (text) {
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    insertText(el, text);
+                }
+            }
+        } catch {}
+    }, true);
 })(port, id, key)
