@@ -165,9 +165,18 @@ class Plugin:
                         env["XAUTHORITY"] = candidate
                         break
 
-            decky.logger.info(f"Launching browser: {' '.join(cmd)}")
+            launch_cmd = cmd
+            # If plugin loader runs as root, launch as deck user
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                decky_user = os.environ.get("DECKY_USER") or "deck"
+                launch_cmd = ["sudo", "-u", decky_user, "-H", "env"] + [f"{k}={v}" for k,v in env.items() if k in ("DISPLAY","XAUTHORITY","XDG_RUNTIME_DIR","WAYLAND_DISPLAY","QT_QPA_PLATFORM","HOME")] + cmd
+                # ensure HOME
+                if not any(x.startswith("HOME=") for x in launch_cmd):
+                    launch_cmd.insert(-len(cmd), f"HOME=/home/{decky_user}")
+
+            decky.logger.info(f"Launching browser: {' '.join(launch_cmd)}")
             self.browser_process = subprocess.Popen(
-                cmd,
+                launch_cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
