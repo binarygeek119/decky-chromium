@@ -137,10 +137,14 @@ class BrowserWindow(QMainWindow):
         self.home_url = url
         self.add_tab(url)
         
+        # Help visibility in gamescope / gaming mode
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         if fullscreen:
             self.showFullScreen()
         else:
             self.show()
+        self.raise_()
+        self.activateWindow()
     
     def add_tab(self, url):
         browser = BrowserTab(self.profile)

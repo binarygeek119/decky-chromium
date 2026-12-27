@@ -1,5 +1,5 @@
 import { PanelSection, PanelSectionRow, ButtonItem, TextField, staticClasses, SliderField, ToggleField } from "@decky/ui";
-import { definePlugin, callable } from "@decky/api";
+import { definePlugin, callable, routerHook } from "@decky/api";
 import { useState, useEffect } from "react";
 import { FaChrome } from "react-icons/fa";
 import { patchMenu } from "./patches/menuPatch";
@@ -325,6 +325,18 @@ const ChromePanel = ({menuPosition, showMenuEntry, onMenuSettingsChange}: {menuP
   );
 };
 
+const BrowserPage = () => {
+  return (
+    <div style={{ padding: "24px", color: "white" }}>
+      <h1 style={{ marginBottom: "8px" }}>Decky Chromium</h1>
+      <p style={{ opacity: 0.8, marginBottom: "16px" }}>Launch the fullscreen Chromium browser from the Quick Access panel settings, or use the button below.</p>
+      <ButtonItem onClick={() => { launchBrowser("https://www.google.com", true).catch(console.error); }}>
+        Launch Browser (Fullscreen)
+      </ButtonItem>
+    </div>
+  );
+};
+
 export default definePlugin(() => {
   let menuPosition = 5;
   let showMenuEntry = true;
@@ -349,6 +361,8 @@ export default definePlugin(() => {
     });
   });
 
+  routerHook.addRoute("/decky-chromium", () => <BrowserPage />);
+
   const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
 
   return {
@@ -358,6 +372,7 @@ export default definePlugin(() => {
     icon: <FaChrome />,
     onDismount() {
       try { unpatch(); } catch {}
+      routerHook.removeRoute("/decky-chromium");
     },
   };
 });

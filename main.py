@@ -258,33 +258,36 @@ class Plugin:
                 cmd.append("--no-fullscreen")
 
             env = os.environ.copy()
-            # Helpful on SteamOS / gamescope sessions
-            env.setdefault("QT_QPA_PLATFORM", "xcb")
             # Ensure we target the active graphical session
             if not env.get("DISPLAY"):
-                # Try common Steam Deck/gamescope displays
-                for d in (":0", ":1"):
-                    env["DISPLAY"] = d
-                    break
-            env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
-            # If running as root from plugin loader, try deck user's runtime
-            if not os.path.exists(env.get("XDG_RUNTIME_DIR","")):
-                for uid in ("1000", "1001"):
+                env["DISPLAY"] = ":0"
+            # Prefer deck user runtime
+            if not env.get("XDG_RUNTIME_DIR") or not os.path.exists(env.get("XDG_RUNTIME_DIR","")):
+                for uid in ("1000", str(os.getuid())):
                     p = f"/run/user/{uid}"
                     if os.path.exists(p):
                         env["XDG_RUNTIME_DIR"] = p
                         break
-            if not env.get("WAYLAND_DISPLAY"):
-                # best effort: pick first wayland socket
-                rdir = env.get("XDG_RUNTIME_DIR","")
-                if rdir and os.path.isdir(rdir):
+
+            rdir = env.get("XDG_RUNTIME_DIR","")
+            # Prefer gamescope wayland socket if present (Gaming Mode)
+            if rdir and os.path.isdir(rdir):
+                for name in sorted(os.listdir(rdir)):
+                    if name.startswith("gamescope") and name.startswith("gamescope-") and "." not in name and not name.endswith(".lock"):
+                        env.setdefault("WAYLAND_DISPLAY", name)
+                        break
+                if not env.get("WAYLAND_DISPLAY"):
                     for name in sorted(os.listdir(rdir)):
                         if name.startswith("wayland-") and not name.endswith(".lock"):
                             env["WAYLAND_DISPLAY"] = name
                             break
+
+            # XWayland is the most reliable for visibility in Gaming Mode
+            env.setdefault("QT_QPA_PLATFORM", "xcb")
+            env.setdefault("DISPLAY", ":0")
+
             if not env.get("XAUTHORITY"):
-                # common locations
-                for candidate in (os.path.expanduser("~/.Xauthority"), "/home/deck/.Xauthority"):
+                for candidate in ("/home/deck/.Xauthority", os.path.expanduser("~/.Xauthority")):
                     if os.path.exists(candidate):
                         env["XAUTHORITY"] = candidate
                         break

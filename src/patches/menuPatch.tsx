@@ -86,7 +86,7 @@ export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => b
             const propsToAdd: any = {
               ...menuItem.props,
               key: "decky-chromium-browser",
-              route: "/library",
+              route: "/decky-chromium",
               label: "Chromium",
               icon: <FaChrome style={{ width: "1em", height: "1em" }} />,
               onActivate: opts.onClick,
