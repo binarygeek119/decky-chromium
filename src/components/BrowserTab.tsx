@@ -18,7 +18,7 @@ export const BrowserTab: VFC<BrowserTabProps> = (props: BrowserTabProps) => {
     const containerClass = 'focus-container';
     const { browser, tabId, tabManager, getNavNode, clearNavNode, focusableActionProps } = props
     const browserMountAnimation = useContext(BrowserMountAnimationContext)
-    if (!browserMountAnimation.done) return <></>;
+    if (!browserMountAnimation.done || !browser?.m_browserView) return <></>;
 
     useEffect(() => {
         return () => clearNavNode()
