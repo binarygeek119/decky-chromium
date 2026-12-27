@@ -1,4 +1,4 @@
-import { definePlugin, ServerAPI, staticClasses, PanelSection, PanelSectionRow, ButtonItem, TextField, Router } from "decky-frontend-lib";
+import { definePlugin, ServerAPI, staticClasses, PanelSection, PanelSectionRow, ButtonItem, TextField } from "decky-frontend-lib";
 import { useState, useEffect, VFC } from "react";
 import { FaChrome } from "react-icons/fa";
 
@@ -245,37 +245,8 @@ const ChromePanel: VFC<{serverApi: ServerAPI}> = ({serverApi}) => {
   );
 };
 
-// Browser view component for the sidebar
-const BrowserView: VFC = () => {
-  return (
-    <div style={{ 
-      width: "100%", 
-      height: "100%", 
-      display: "flex", 
-      alignItems: "center", 
-      justifyContent: "center",
-      background: "#1a1a1a",
-      color: "#fff"
-    }}>
-      <div style={{ textAlign: "center" }}>
-        <h2>Decky Chrome Browser</h2>
-        <p>Browser content will appear here</p>
-        <p style={{ fontSize: "12px", color: "#999", marginTop: "20px" }}>
-          Note: Full browser view integration requires additional Steam UI patching
-        </p>
-      </div>
-    </div>
-  );
-};
-
 export default definePlugin((serverApi: ServerAPI) => {
   console.log("Decky Chrome plugin initializing");
-
-  // Add route for browser view in sidebar
-  const routePath = "/decky-chrome";
-  
-  // Register the route with Steam's router
-  Router.WindowStore?.GamepadUIMainWindowInstance?.BrowserWindow?.addRoute(routePath, () => <BrowserView />);
 
   return {
     name: "Decky Chrome",
@@ -284,8 +255,6 @@ export default definePlugin((serverApi: ServerAPI) => {
     icon: <FaChrome />,
     onDismount() {
       console.log("Decky Chrome unloading");
-      // Remove route when plugin unloads
-      Router.WindowStore?.GamepadUIMainWindowInstance?.BrowserWindow?.removeRoute(routePath);
     },
   };
 });
