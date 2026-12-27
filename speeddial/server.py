@@ -15,11 +15,14 @@ def _find_favorites_file():
     settings_dir = os.environ.get("DECKY_PLUGIN_SETTINGS_DIR")
     if settings_dir:
         candidates.append(os.path.join(settings_dir, "favorites.json"))
-    home = os.path.expanduser("~")
-    for name in ("decky-chromium", "decky-chrome"):
-        candidates.append(os.path.join(home, "homebrew", "settings", name, "favorites.json"))
-    # fallback
-    candidates.append(os.path.join(home, ".config", "decky-chromium", "favorites.json"))
+    homes = []
+    for h in (os.path.expanduser("~"), "/home/deck"):
+        if h and h not in homes:
+            homes.append(h)
+    for home in homes:
+        for name in ("decky-chromium", "decky-chrome"):
+            candidates.append(os.path.join(home, "homebrew", "settings", name, "favorites.json"))
+        candidates.append(os.path.join(home, ".config", "decky-chromium", "favorites.json"))
     for p in candidates:
         if os.path.exists(p):
             return p
