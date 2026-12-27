@@ -48,9 +48,9 @@ const SpeedDialPage = () => {
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) as any[];
       for (const gp of pads) {
         if (!gp || !el) continue;
-        // L2/R2 are commonly buttons 6/7
-        if (gp.buttons?.[6]?.pressed) el.scrollBy({ top: -20, behavior: "auto" });
-        if (gp.buttons?.[7]?.pressed) el.scrollBy({ top: 20, behavior: "auto" });
+        // L1 / R1 as requested
+        if (gp.buttons?.[4]?.pressed) el.scrollBy({ top: -20, behavior: "auto" });
+        if (gp.buttons?.[5]?.pressed) el.scrollBy({ top: 20, behavior: "auto" });
       }
       raf = requestAnimationFrame(poll);
     };
@@ -64,10 +64,7 @@ const SpeedDialPage = () => {
 
   const openItem = async (url: string) => {
     try { await navigateChromium(url); } catch (e) { console.error(e); }
-    // go back to browser page
-    window.location.hash = "/decky-chromium";
-    // router navigation fallback
-    try { (routerHook as any).navigate?.("/decky-chromium"); } catch {}
+    try { (routerHook as any).navigate?.("/decky-chromium/browser"); } catch {}
   };
 
   const faviconFor = (url: string) => {
@@ -128,7 +125,7 @@ const SpeedDialPage = () => {
       </div>
 
       <div style={{ padding: "10px 24px", borderTop: "1px solid #2a2f36", fontSize: "12px", opacity: 0.8, display: "flex", justifyContent: "space-between" }}>
-        <div>L2 / R2: Scroll up/down</div>
+        <div>L1 / R1: Scroll up/down</div>
         <div>{items.length} saved</div>
       </div>
     </div>
@@ -179,7 +176,7 @@ const BrowserPage = () => {
         />
         <ButtonItem onClick={go} disabled={busy}>Go</ButtonItem>
         <ButtonItem onClick={addToSpeedDial} disabled={busy}>SpeedDial</ButtonItem>
-        <ButtonItem onClick={() => { (routerHook as any).navigate?.("/decky-chromium/speeddial"); (window as any).location.hash = "#/decky-chromium/speeddial"; }} disabled={busy}>SpeedDial Page</ButtonItem>
+        <ButtonItem onClick={() => { (routerHook as any).navigate?.("/decky-chromium"); }} disabled={busy}>SpeedDial</ButtonItem>
       </div>
       <div style={{ flex: 1 }} />
     </div>
@@ -394,8 +391,8 @@ export default definePlugin(() => {
     });
   });
 
-  routerHook.addRoute("/decky-chromium", () => <BrowserPage />);
-  routerHook.addRoute("/decky-chromium/speeddial", () => <SpeedDialPage />);
+  routerHook.addRoute("/decky-chromium", () => <SpeedDialPage />);
+  routerHook.addRoute("/decky-chromium/browser", () => <BrowserPage />);
 
   const onMenuSettingsChange = (p:number, s:boolean) => { menuPosition = p; showMenuEntry = s; };
 
@@ -407,7 +404,7 @@ export default definePlugin(() => {
     onDismount() {
       try { unpatch(); } catch {}
       routerHook.removeRoute("/decky-chromium");
-      routerHook.removeRoute("/decky-chromium/speeddial");
+      routerHook.removeRoute("/decky-chromium/browser");
     },
   };
 });
