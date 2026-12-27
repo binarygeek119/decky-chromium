@@ -96,6 +96,24 @@ class Plugin:
         except Exception as e:
             return {"success": False, "error": str(e)}
 
+    async def close_chromium(self) -> dict:
+        """Hide and destroy the embedded browser view."""
+        try:
+            if self.shared_js_tab:
+                await self.shared_js_tab.open_websocket()
+                await self.shared_js_tab.evaluate("""
+                    if (window.CHROMIUM_TAB) {
+                        try { window.CHROMIUM_TAB.m_browserView.SetVisible(false); } catch(e) {}
+                        try { window.CHROMIUM_TAB.Destroy(); } catch(e) {}
+                        window.CHROMIUM_TAB = undefined;
+                    }
+                """)
+            self.chromium_tab = None
+            return {"success": True}
+        except Exception as e:
+            decky.logger.exception(f"close_chromium failed: {e}")
+            return {"success": False, "error": str(e)}
+
     async def navigate_chromium(self, url: str) -> dict:
         try:
             if not url:

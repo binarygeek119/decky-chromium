@@ -139,15 +139,19 @@ const SpeedDialPage = () => {
 const BrowserPage = () => {
   const [url, setUrl] = useState("https://www.google.com");
   const [busy, setBusy] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        // prevent Steam keyboard popup by blurring focus
+        try { (document.activeElement as any)?.blur?.(); } catch {}
         const h:any = await getHomeUrl();
         const hp = h?.result ?? h;
         if (!cancelled && hp?.home_url) setUrl(hp.home_url);
         await openChromiumPage(hp?.home_url || "https://www.google.com");
+        setTimeout(() => { try { (document.activeElement as any)?.blur?.(); } catch {} }, 300);
       } catch (e) { console.error(e); }
     })();
 
@@ -165,11 +169,11 @@ const BrowserPage = () => {
     let raf = 0;
     let lastL2 = false;
     let lastR2 = false;
+    let lastStart = false;
     const poll = () => {
       const pads = (navigator.getGamepads ? navigator.getGamepads() : []) as any[];
       for (const gp of pads) {
         if (!gp) continue;
-        // Right stick axes (common: 2,3)
         const axX = gp.axes?.[2] ?? 0;
         const axY = gp.axes?.[3] ?? 0;
         const dead = 0.2;
@@ -177,12 +181,13 @@ const BrowserPage = () => {
         const dy = Math.abs(axY) > dead ? axY * 18 : 0;
         if (dx !== 0 || dy !== 0) sendMouseMove(dx, dy).catch(() => {});
 
-        // L2 = left click (button 6), R2 = right click (button 7)
         const l2 = !!gp.buttons?.[6]?.pressed;
         const r2 = !!gp.buttons?.[7]?.pressed;
+        const start = !!gp.buttons?.[9]?.pressed;
         if (l2 && !lastL2) sendMouseClick("left").catch(() => {});
         if (r2 && !lastR2) sendMouseClick("right").catch(() => {});
-        lastL2 = l2; lastR2 = r2;
+        if (start && !lastStart) setShowMenu((m) => !m);
+        lastL2 = l2; lastR2 = r2; lastStart = start;
       }
       raf = requestAnimationFrame(poll);
     };
@@ -213,14 +218,21 @@ const BrowserPage = () => {
     setBusy(false);
   };
 
+  const closeBrowser = async () => {
+    setShowMenu(false);
+    try { await closeChromium(); } catch (e) { console.error(e); }
+  };
+
   return (
-    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
+    <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", position: "relative" }}>
       <div style={{ display: "flex", gap: "8px", padding: "8px", background: "#0e141b", alignItems: "center" }}>
         <input
           value={url}
           onChange={(e: any) => setUrl(e?.target?.value ?? "")}
           onKeyDown={(e: any) => { if (e.key === "Enter") go(); }}
           placeholder="Enter URL..."
+          autoFocus={false}
+          tabIndex={-1}
           style={{ flex: 1, padding: "8px", borderRadius: "4px", border: "1px solid #333", background: "#1a1f26", color: "white" }}
         />
         <ButtonItem onClick={go} disabled={busy}>Go</ButtonItem>
@@ -228,6 +240,14 @@ const BrowserPage = () => {
         <ButtonItem onClick={() => { (routerHook as any).navigate?.("/decky-chromium"); }} disabled={busy}>SpeedDial</ButtonItem>
       </div>
       <div style={{ flex: 1 }} />
+
+      {showMenu && (
+        <div style={{ position: "absolute", top: "60px", right: "20px", background: "#1a1f26", border: "1px solid #444", borderRadius: "8px", padding: "12px", zIndex: 9999, minWidth: "220px" }}>
+          <div style={{ marginBottom: "8px", fontWeight: "bold" }}>Browser Menu</div>
+          <ButtonItem onClick={closeBrowser}>Close Browser</ButtonItem>
+          <ButtonItem onClick={() => setShowMenu(false)}>Cancel</ButtonItem>
+        </div>
+      )}
     </div>
   );
 };
