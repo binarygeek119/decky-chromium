@@ -1,12 +1,13 @@
 import { afterPatch, findInReactTree } from "@decky/ui";
-import { ReactElement, FC } from "react";
+import { FC } from "react";
 import { FaChrome } from "react-icons/fa";
 
 type MainMenuItemProps = {
   route: string;
   label: any;
-  onFocus: () => void;
-  icon?: ReactElement;
+  onFocus?: () => void;
+  onGamepadFocus?: () => void;
+  icon?: any;
   onActivate?: () => void;
 };
 
@@ -14,23 +15,19 @@ const getMenuItemIndexes = (items: any[]) =>
   items.flatMap((item, index) => (item && item.$$typeof && item.type !== "div" ? index : []));
 
 function getReactRootNode(): any {
-  const root = document.getElementById("root");
+  const root = document.getElementById("root") as any;
   if (!root) return null;
   const key = Object.keys(root).find((k) => k.startsWith("__reactContainer$") || k.startsWith("__reactFiber$"));
-  // @ts-ignore
-  return key ? (root as any)[key] : null;
+  return key ? root[key] : null;
 }
 
 function findMenuNode() {
-  // Try from react root
   const reactRoot = getReactRootNode();
   if (reactRoot) {
     const found = findInReactTree(reactRoot, (n: any) => n?.memoizedProps?.navID === "MainNavMenuContainer");
     if (found) return found;
   }
-
-  // Fallback: walk fibers from nav elements
-  const candidates = Array.from(document.querySelectorAll('[role="navigation"], nav, [class*="mainmenu"], [class*="MainMenu"]')) as any[];
+  const candidates = Array.from(document.querySelectorAll('[role="navigation"], nav')) as any[];
   for (const el of candidates) {
     const key = Object.keys(el).find((k) => k.startsWith("__reactFiber$"));
     if (!key) continue;
@@ -39,19 +36,6 @@ function findMenuNode() {
       if (fiber?.memoizedProps?.navID === "MainNavMenuContainer") return fiber;
       fiber = fiber.return;
     }
-  }
-
-  // Broad scan: walk from root fiber down a bit
-  if (reactRoot) {
-    let found: any = null;
-    const walk = (node: any, depth: number) => {
-      if (!node || found || depth > 3000) return;
-      if (node?.memoizedProps?.navID === "MainNavMenuContainer") { found = node; return; }
-      if (node.child) walk(node.child, depth + 1);
-      if (node.sibling) walk(node.sibling, depth + 1);
-    };
-    walk(reactRoot, 0);
-    if (found) return found;
   }
   return null;
 }
@@ -82,7 +66,9 @@ export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => b
       } else {
         afterPatch(ret.props.children.props.children[0], "type", (_: any, ret2: any) => {
           try {
-            const isMenuItemElt = (e: any) => e?.props?.label && e?.props?.onFocus && e?.props?.route && e?.type?.toString;
+            const isMenuItemElt = (e: any) =>
+              e?.props && typeof e.props.route === "string" && e.props.label && typeof e.type !== "string";
+
             const menuItems = findInReactTree(ret2, (node: any) => Array.isArray(node) && node.some(isMenuItemElt)) as Array<any>;
             if (!menuItems) {
               console.log("[DeckyChromium] Menu patch: menu items not found");
@@ -91,32 +77,35 @@ export const patchMenu = (opts: { getPosition: () => number; getEnabled: () => b
             if (menuItems.some((m: any) => m?.key === "decky-chromium-browser")) return ret2;
 
             const itemIndexes = getMenuItemIndexes(menuItems);
-            const menuItem = menuItems.find(isMenuItemElt) as { props: MainMenuItemProps; type: any };
+            const menuItem = menuItems.find(isMenuItemElt) as any;
             if (!menuItem) {
               console.log("[DeckyChromium] Menu patch: menu item template not found");
               return ret2;
             }
-            console.log("[DeckyChromium] Menu patch: found items", itemIndexes.length);
 
-            const useIconAsProp = !!menuItem.props.icon;
             const propsToAdd: any = {
+              ...menuItem.props,
               key: "decky-chromium-browser",
               route: "/library",
               label: "Chromium",
-              onFocus: menuItem.props.onFocus,
+              icon: <FaChrome style={{ width: "1em", height: "1em" }} />,
               onActivate: opts.onClick,
               onClick: opts.onClick,
+              onGamepadFocus: menuItem.props.onGamepadFocus,
             };
-            const iconEl = <FaChrome style={{ width: "1em", height: "1em" }} />;
-            if (useIconAsProp) propsToAdd.icon = iconEl;
+            delete propsToAdd.active;
+            delete propsToAdd.routeState;
+            delete propsToAdd.onSecondaryActionDescription;
+            delete propsToAdd.onSecondaryButton;
 
-            const newItem = <menuItem.type {...propsToAdd}>{!useIconAsProp ? iconEl : null}</menuItem.type>;
-
+            const newItem = { ...menuItem, key: "decky-chromium-browser", props: propsToAdd };
             const pos = Math.max(1, Math.min(9, opts.getPosition() || 5));
-            if (pos === 9) menuItems.splice(itemIndexes[itemIndexes.length - 1] + 1, 0, newItem);
-            else menuItems.splice(itemIndexes[pos - 1] ?? 0, 0, newItem);
+            const idx = (pos === 9)
+              ? (itemIndexes[itemIndexes.length - 1] + 1)
+              : (itemIndexes[Math.max(0, pos - 1)] ?? 0);
+            menuItems.splice(idx, 0, newItem);
 
-            console.log("[DeckyChromium] Menu patch: inserted item at pos", pos, "indexes", JSON.stringify(itemIndexes));
+            console.log("[DeckyChromium] Menu patch: inserted item at pos", pos, "idx", idx, "count", itemIndexes.length);
           } catch (e) {
             console.error("[DeckyChromium] menu patch error", e);
           }

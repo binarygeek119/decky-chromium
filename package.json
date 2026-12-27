@@ -1,6 +1,6 @@
 {
   "name": "decky-chrome",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Embedded Google Chrome browser plugin for Decky Loader",
   "type": "module",
   "scripts": {
