@@ -1,12 +1,54 @@
 import os
 import subprocess
 import asyncio
+import shutil
 import decky
 
 class Plugin:
     def __init__(self):
         self.browser_process = None
         self.current_url = "https://www.google.com"
+
+    async def is_chrome_installed(self) -> bool:
+        """Check if Google Chrome is installed via flatpak"""
+        try:
+            result = subprocess.run(
+                ["flatpak", "list", "--app", "--columns=application"],
+                capture_output=True,
+                text=True,
+                timeout=10
+            )
+            return "com.google.Chrome" in result.stdout
+        except Exception as e:
+            decky.logger.error(f"Failed to check Chrome installation: {e}")
+            return False
+
+    async def install_chrome(self) -> bool:
+        """Install Google Chrome via flatpak"""
+        try:
+            decky.logger.info("Installing Google Chrome via flatpak...")
+            
+            # Install Chrome system-wide (requires sudo on SteamOS)
+            result = subprocess.run(
+                ["flatpak", "install", "-y", "--system", "flathub", "com.google.Chrome"],
+                capture_output=True,
+                text=True,
+                timeout=300
+            )
+            
+            if result.returncode == 0:
+                decky.logger.info("Google Chrome installed successfully")
+                return True
+            else:
+                decky.logger.error(f"Failed to install Chrome: {result.stderr}")
+                return False
+                
+        except subprocess.TimeoutExpired:
+            decky.logger.error("Chrome installation timed out")
+            return False
+        except Exception as e:
+            decky.logger.error(f"Failed to install Chrome: {e}")
+            return False
 
     async def launch_browser(self, url: str) -> bool:
         """Launch Chromium browser with the specified URL"""
