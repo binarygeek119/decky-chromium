@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from uuid import uuid4
 import aiohttp
 import aiohttp.web
@@ -30,6 +31,7 @@ class Plugin:
         decky_plugin.logger.info("Starting Plugin")
         self.load_client_script(self)
         self.ws_server = WSServer()
+        self.ws_server.plugin = self
         self.tasks = [asyncio.create_task(self.ws_server.run(), name='ws_server')]
 
     def _config_dir(self):
@@ -168,8 +170,14 @@ class Plugin:
         return {"success": True, "items": items}
 
     async def get_speed_dial_url(self):
-        path = self._write_speed_dial_html()
-        return {"success": True, "url": Path(path).as_uri()}
+        self._write_speed_dial_html()
+        port = 51212
+        try:
+            if hasattr(self, "ws_server") and self.ws_server:
+                port = await self.ws_server.getPort()
+        except Exception:
+            pass
+        return {"success": True, "url": f"http://127.0.0.1:{port}/speeddial"}
 
     def _local_version(self):
         try:
@@ -630,9 +638,22 @@ class WSServer:
                 return target_id
         raise ValueError('Sender must be registered first')
     
+    async def handle_speeddial(self, request):
+        # Serve the generated speed dial page
+        try:
+            plugin = getattr(self, "plugin", None)
+            if plugin:
+                plugin._write_speed_dial_html()
+                path = plugin._speed_dial_html_path()
+                return aiohttp.web.FileResponse(path)
+        except Exception as e:
+            return aiohttp.web.Response(text=f"SpeedDial error: {e}", status=500)
+        return aiohttp.web.Response(text="SpeedDial not available", status=404)
+
     async def init_websocket_app(self):
         app = aiohttp.web.Application()
         app.router.add_get('/ws', self.handle_websocket)
+        app.router.add_get('/speeddial', self.handle_speeddial)
         return app
 
     async def run(self):
