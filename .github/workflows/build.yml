@@ -63,7 +63,6 @@ jobs:
             LICENSE
             py_modules/
             tab_utils/
-            speeddial/
             assets/
           if-no-files-found: error
 

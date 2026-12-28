@@ -9,7 +9,6 @@ import { WSManager } from './WSManager'
 import { killBrowser } from '../lib/utils'
 
 const tmLogger = new Logger('Tab Manager');
-const SPEED_DIAL_FALLBACK = "file:///home/deck/.config/decky-chromium/speeddial.html";
 export class TabManager {
     tabHandlers: BrowserTabHandler[]
     fallbackUrl: string
@@ -24,7 +23,7 @@ export class TabManager {
     eventTarget = new EventTarget()
     wsm?: WSManager
     constructor(defaultUrl: string, windowRouter: any) {
-        this.fallbackUrl = SPEED_DIAL_FALLBACK
+        this.fallbackUrl = defaultUrl || "https://www.google.com"
         this.browserViewName = 'TabbedWebBrowser'
         this.tabHandlers = []
         this.windowRouter = windowRouter
@@ -36,13 +35,6 @@ export class TabManager {
     createTab = async (Url?: string, onCancelType = OnCancelType.NONE) => {
         const id = uuidv4()
         let url = (Url && Url !== 'home') ? Url : (settingsManager.settings.homeUrl || this.fallbackUrl)
-        if (!Url || Url === 'home') {
-            try {
-                const res: any = await backendService.serverApi!.callPluginMethod('get_speed_dial_url');
-                const r = (res as any)?.result ?? res;
-                if (!settingsManager.settings.homeUrl && r?.url) url = r.url;
-            } catch {}
-        }
         const browser = this.windowRouter?.CreateBrowserView(this.browserViewName)
         browser.LoadURL(`data:text/plain,${id}`)
         const tabHandler = new BrowserTabHandler(id, browser, this, onCancelType)

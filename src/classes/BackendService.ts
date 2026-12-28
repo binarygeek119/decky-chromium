@@ -43,18 +43,6 @@ class BackendService {
     async doUpdate() {
         return this.serverApi!.callPluginMethod('do_update');
     }
-
-    async getSpeedDial() {
-        return this.serverApi!.callPluginMethod('get_speed_dial');
-    }
-
-    async addSpeedDial(url: string, title: string = "") {
-        return this.serverApi!.callPluginMethod('add_speed_dial', { url, title });
-    }
-
-    async getSpeedDialUrl() {
-        return this.serverApi!.callPluginMethod('get_speed_dial_url');
-    }
 }
 
 export const backendService = new BackendService()

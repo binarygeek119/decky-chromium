@@ -124,13 +124,26 @@ window.addEventListener("decky-chromium-browser-ready", (e) => {
 });
 ```
 
+### Open a URL from another plugin
+
+```js
+// Open a URL in the browser (creates a tab / navigates as needed)
+window.DeckyChromiumBrowser?.openUrl("https://example.com");
+
+// Open in a new tab (autoKill=true keeps previous behavior when browser is closed)
+window.DeckyChromiumBrowser?.openInBrowser("https://example.com", true);
+```
+
 ### API
 
 - `window.DeckyChromiumBrowser.registerTab({ id, title, url })` - add/update a tab (returns an unregister function)
 - `window.DeckyChromiumBrowser.unregisterTab(id)` - remove a tab
 - `window.DeckyChromiumBrowser.getTabs()` - list registered tabs
 - `window.DeckyChromiumBrowser.subscribe(callback)` - listen for tab changes
+- `window.DeckyChromiumBrowser.openUrl(url, newTab?, autoKill?)` - open a URL in the browser
+- `window.DeckyChromiumBrowser.openInBrowser(url, autoKill?)` - open a URL in a new browser tab
 - `window.DeckyChromium.browser` - same API alias
+- `window.WebBrowserPlugin.openInBrowser(url, autoKill?)` - legacy alias
 
 Registered tabs appear in the browser tab bar. Selecting the tab loads its URL in the active browser view.
 

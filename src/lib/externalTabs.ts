@@ -1,3 +1,5 @@
+import { openUrl } from './utils';
+
 export type ExternalBrowserTab = {
   id: string;
   title: string;
@@ -37,12 +39,18 @@ export function subscribeExternalTabs(listener: Listener) {
   return () => listeners.delete(listener);
 }
 
+export function openExternalUrl(url: string, newTab = false, autoKill = true) {
+  openUrl(url, newTab, autoKill);
+}
+
 export function installExternalTabsApi() {
   const api = {
     registerTab: registerExternalTab,
     unregisterTab: unregisterExternalTab,
     getTabs: getExternalTabs,
     subscribe: subscribeExternalTabs,
+    openUrl: (url: string, newTab = false, autoKill = true) => openExternalUrl(url, newTab, autoKill),
+    openInBrowser: (url: string, autoKill = true) => openExternalUrl(url, true, autoKill),
   };
   (window as any).DeckyChromiumBrowser = api;
   (window as any).DeckyChromium = { ...(window as any).DeckyChromium, browser: api };

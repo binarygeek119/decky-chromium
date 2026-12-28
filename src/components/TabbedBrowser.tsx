@@ -28,18 +28,6 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
             tabManager.activeTabLoadHome();
             return;
         }
-        if (id === "__speeddial__") {
-            const fallback = "http://localhost/speeddial.html";
-            try {
-                const { backendService } = await import("../classes/BackendService");
-                const res: any = await backendService.serverApi!.callPluginMethod("get_speed_dial_url");
-                const r = (res as any)?.result ?? res;
-                tabManager.activeTabLoad(r?.url || fallback);
-            } catch {
-                tabManager.activeTabLoad(fallback);
-            }
-            return;
-        }
         const ext = externalTabs.find(t => `__ext__${t.id}` === id);
         if (ext) {
             tabManager.activeTabLoad(ext.url);
@@ -128,7 +116,6 @@ export const TabbedBrowser: VFC<TabbedBrowserProps> = ({ tabManager }) => {
                         tabs={[
                           { id: "__home__", title: "Home", content: <div /> } as any,
                           ...tabManager.tabHandlers.map(tabHandler => tabHandler.tab),
-                          { id: "__speeddial__", title: "SpeedDial", content: <div /> } as any,
                           ...externalTabs.map(t => ({ id: `__ext__${t.id}`, title: t.title, content: <div /> } as any))
                         ]}
                         autoFocusContents={true}
